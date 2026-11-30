@@ -34,11 +34,23 @@ export interface PageResult<T> {
 export const authApi = {
   login: (data: { username: string; password: string }) =>
     request.post<any, { token: string; user: UserProfile }>('/auth/login', data),
+  logout: () => request.post('/auth/logout'),
   me: () => request.get<any, UserProfile>('/auth/me'),
   updateProfile: (data: { nickname: string; email?: string; phone?: string; department?: string }) =>
     request.put<any, UserProfile>('/auth/profile', data),
   changePassword: (data: { oldPassword: string; newPassword: string }) =>
     request.put('/auth/password', data)
+}
+
+export const onlineApi = {
+  list: () => request.get<any, { storageMode: string; sessions: any[] }>('/system/online'),
+  forceLogout: (jti: string) => request.delete(`/system/online/${jti}`)
+}
+
+export const noticeApi = {
+  list: () => request.get<any, { records: any[]; unreadCount: number }>('/notices'),
+  markRead: (id: number) => request.put(`/notices/${id}/read`),
+  markAllRead: () => request.put('/notices/read-all')
 }
 
 export const deptApi = {

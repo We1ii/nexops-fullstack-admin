@@ -82,6 +82,10 @@ INSERT INTO sys_menu (id, parent_id, menu_name, menu_type, path, component, perm
 SELECT 17, 16, '编辑字典', 'BUTTON', NULL, NULL, 'sys:dict:edit', NULL, 1
 WHERE NOT EXISTS (SELECT 1 FROM sys_menu WHERE id = 17);
 
+INSERT INTO sys_menu (id, parent_id, menu_name, menu_type, path, component, perm_code, icon, sort_order)
+SELECT 18, 8, '在线用户', 'MENU', '/system/online', 'system/online/index', 'sys:user:list', 'Connection', 6
+WHERE NOT EXISTS (SELECT 1 FROM sys_menu WHERE id = 18);
+
 -- Role-Menu bindings
 -- ADMIN gets all 1..13
 INSERT INTO sys_role_menu (id, role_id, menu_id) SELECT 1, 1, 1 WHERE NOT EXISTS (SELECT 1 FROM sys_role_menu WHERE id = 1);
@@ -119,3 +123,4 @@ INSERT INTO sys_role_menu (id, role_id, menu_id) SELECT 26, 1, 14 WHERE NOT EXIS
 INSERT INTO sys_role_menu (id, role_id, menu_id) SELECT 27, 1, 15 WHERE NOT EXISTS (SELECT 1 FROM sys_role_menu WHERE id = 27);
 INSERT INTO sys_role_menu (id, role_id, menu_id) SELECT 28, 1, 16 WHERE NOT EXISTS (SELECT 1 FROM sys_role_menu WHERE id = 28);
 INSERT INTO sys_role_menu (id, role_id, menu_id) SELECT 29, 1, 17 WHERE NOT EXISTS (SELECT 1 FROM sys_role_menu WHERE id = 29);
+INSERT INTO sys_role_menu (id, role_id, menu_id) SELECT 30, 1, 18 WHERE NOT EXISTS (SELECT 1 FROM sys_role_menu WHERE id = 30);

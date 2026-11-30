@@ -8,21 +8,26 @@ import com.nexops.dto.PasswordChangeRequest;
 import com.nexops.dto.ProfileUpdateRequest;
 import com.nexops.entity.SysMenu;
 import com.nexops.entity.SysUser;
+import com.nexops.limit.RateLimit;
 import com.nexops.mapper.SysMenuMapper;
 import com.nexops.mapper.SysUserMapper;
 import com.nexops.security.JwtTokenProvider;
 import com.nexops.security.LoginUser;
 import com.nexops.security.SecurityUtils;
+import com.nexops.security.TokenSessionService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.authentication.AuthenticationManager;
+import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.util.StringUtils;
 import org.springframework.web.bind.annotation.*;
 
+import javax.servlet.http.HttpServletRequest;
 import javax.validation.Valid;
 import java.time.LocalDateTime;
 import java.util.*;
@@ -36,6 +41,7 @@ public class AuthController {
 
     private final AuthenticationManager authenticationManager;
     private final JwtTokenProvider jwtTokenProvider;
+    private final TokenSessionService tokenSessionService;
     private final SysMenuMapper menuMapper;
     private final SysUserMapper userMapper;
     private final PasswordEncoder passwordEncoder;
@@ -45,23 +51,55 @@ public class AuthController {
         Map<String, Object> data = new HashMap<>();
         data.put("status", "UP");
         data.put("service", "nexops-admin");
+        data.put("cacheMode", tokenSessionService.getStorageMode());
         return Result.ok(data);
     }
 
-    @Operation(summary = "账号密码登录")
+    @Operation(summary = "账号密码登录（含防爆破锁定与在线会话登记）")
+    @RateLimit(keyPrefix = "login", seconds = 60, maxCount = 20, message = "登录请求过于频繁，请 1 分钟后再试")
     @AuditLog(module = "认证中心", action = "用户登录")
     @PostMapping("/auth/login")
-    public Result<Map<String, Object>> login(@Valid @RequestBody LoginRequest request) {
-        Authentication auth = authenticationManager.authenticate(
-                new UsernamePasswordAuthenticationToken(request.getUsername(), request.getPassword()));
+    public Result<Map<String, Object>> login(@Valid @RequestBody LoginRequest request, HttpServletRequest httpReq) {
+        if (tokenSessionService.isLoginLocked(request.getUsername())) {
+            throw new BusinessException(429, "密码连续错误次数过多，账号已锁定 15 分钟");
+        }
+        Authentication auth;
+        try {
+            auth = authenticationManager.authenticate(
+                    new UsernamePasswordAuthenticationToken(request.getUsername(), request.getPassword()));
+        } catch (BadCredentialsException ex) {
+            long fails = tokenSessionService.recordLoginFailure(request.getUsername());
+            long remain = Math.max(0, 5 - fails);
+            throw new BusinessException(401, remain > 0
+                    ? "用户名或密码错误，还可尝试 " + remain + " 次"
+                    : "密码连续错误 5 次，账号已锁定 15 分钟");
+        }
+
+        tokenSessionService.clearLoginFailure(request.getUsername());
         SecurityContextHolder.getContext().setAuthentication(auth);
         LoginUser loginUser = (LoginUser) auth.getPrincipal();
-        String token = jwtTokenProvider.generateToken(loginUser.getUserId(), loginUser.getUsername());
+        String jti = UUID.randomUUID().toString().replace("-", "");
+        String token = jwtTokenProvider.generateToken(loginUser.getUserId(), loginUser.getUsername(), jti);
+        tokenSessionService.registerSession(jti, loginUser, httpReq.getRemoteAddr());
 
         Map<String, Object> data = new HashMap<>();
         data.put("token", token);
         data.put("user", buildUserProfile(loginUser));
         return Result.ok(data);
+    }
+
+    @Operation(summary = "主动安全登出（将当前 JWT 加入黑名单）")
+    @AuditLog(module = "认证中心", action = "退出登录")
+    @PostMapping("/auth/logout")
+    public Result<Void> logout(HttpServletRequest request) {
+        String header = request.getHeader("Authorization");
+        if (StringUtils.hasText(header) && header.startsWith("Bearer ")) {
+            String token = header.substring(7);
+            if (jwtTokenProvider.validate(token)) {
+                tokenSessionService.invalidateSession(jwtTokenProvider.getJti(token));
+            }
+        }
+        return Result.ok();
     }
 
     @Operation(summary = "获取当前登录用户信息与菜单权限")

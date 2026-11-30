@@ -15,6 +15,7 @@ import com.nexops.entity.OpsTicket;
 import com.nexops.entity.OpsTicketAttachment;
 import com.nexops.entity.OpsTicketComment;
 import com.nexops.entity.SysUser;
+import com.nexops.limit.RateLimit;
 import com.nexops.mapper.OpsAssetLogMapper;
 import com.nexops.mapper.OpsAssetMapper;
 import com.nexops.mapper.OpsTicketAttachmentMapper;
@@ -23,6 +24,7 @@ import com.nexops.mapper.OpsTicketMapper;
 import com.nexops.mapper.SysUserMapper;
 import com.nexops.security.LoginUser;
 import com.nexops.security.SecurityUtils;
+import com.nexops.service.NoticeService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
@@ -73,6 +75,7 @@ public class OpsTicketController {
     private final OpsAssetMapper assetMapper;
     private final OpsAssetLogMapper assetLogMapper;
     private final SysUserMapper userMapper;
+    private final NoticeService noticeService;
 
     @Operation(summary = "分页查询工单列表（支持 scope=mine|assigned）")
     @PreAuthorize("hasAuthority('ticket:list')")
@@ -138,8 +141,9 @@ public class OpsTicketController {
         return Result.ok(data);
     }
 
-    @Operation(summary = "创建工单")
+    @Operation(summary = "创建工单（含防重提交限流与实时消息推送）")
     @PreAuthorize("hasAuthority('ticket:create')")
+    @RateLimit(keyPrefix = "ticket_create", seconds = 10, maxCount = 5, message = "提交工单过于频繁，请稍后再试")
     @AuditLog(module = "工单中心", action = "创建工单")
     @PostMapping
     @Transactional(rollbackFor = Exception.class)
@@ -177,6 +181,18 @@ public class OpsTicketController {
         ticketMapper.insert(ticket);
 
         addTimeline(ticket.getId(), currentUser, "STATUS_CHANGE", "创建了工单，当前状态：待接单 (OPEN)");
+
+        if (ticket.getAssigneeId() != null && !Objects.equals(ticket.getAssigneeId(), currentUser.getUserId())) {
+            noticeService.sendNotice(ticket.getAssigneeId(),
+                    "新工单指派：" + ticket.getTicketNo(),
+                    currentUser.getUser().getNickname() + " 创建并指派了工单《" + ticket.getTitle() + "》",
+                    "TICKET", ticket.getId());
+        } else if ("URGENT".equals(ticket.getPriority())) {
+            noticeService.sendNotice(1L,
+                    "紧急工单告警：" + ticket.getTicketNo(),
+                    currentUser.getUser().getNickname() + " 提交了紧急工单《" + ticket.getTitle() + "》",
+                    "URGENT", ticket.getId());
+        }
         return Result.ok(ticket);
     }
 
@@ -269,6 +285,13 @@ public class OpsTicketController {
             note += "；处理方案：" + req.getResolution();
         }
         addTimeline(id, operator, "STATUS_CHANGE", note);
+
+        if (ticket.getRequesterId() != null && !Objects.equals(ticket.getRequesterId(), operator.getUserId())) {
+            noticeService.sendNotice(ticket.getRequesterId(),
+                    "工单状态更新：" + ticket.getTicketNo(),
+                    operator.getUser().getNickname() + " 将您的工单《" + ticket.getTitle() + "》变更为 " + target,
+                    "TICKET", ticket.getId());
+        }
         return Result.ok(ticket);
     }
 

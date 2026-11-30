@@ -52,6 +52,35 @@
         </div>
 
         <div class="topbar-right">
+          <el-popover placement="bottom-end" :width="340" trigger="click" @show="loadNotices">
+            <template #reference>
+              <el-badge :value="unreadCount" :hidden="unreadCount === 0" class="notice-badge">
+                <el-button circle text>
+                  <el-icon size="18"><Bell /></el-icon>
+                </el-button>
+              </el-badge>
+            </template>
+            <div class="notice-pop">
+              <div class="notice-head">
+                <span>站内实时通知</span>
+                <el-button v-if="unreadCount > 0" link type="primary" size="small" @click="readAll">全部已读</el-button>
+              </div>
+              <div v-if="notices.length === 0" class="notice-empty">暂无新通知</div>
+              <div v-else class="notice-list">
+                <div
+                  v-for="n in notices"
+                  :key="n.id"
+                  :class="['notice-item', { unread: n.isRead === 0 }]"
+                  @click="onNoticeClick(n)"
+                >
+                  <div class="notice-title">{{ n.title }}</div>
+                  <div class="notice-content">{{ n.content }}</div>
+                  <div class="notice-time">{{ n.createTime }}</div>
+                </div>
+              </div>
+            </div>
+          </el-popover>
+
           <el-tag type="info" effect="plain" size="small">
             {{ authStore.user?.department || '未分配部门' }}
           </el-tag>
@@ -85,27 +114,94 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { ElNotification } from 'element-plus'
+import { authApi, noticeApi } from '@/api'
 import { useAuthStore } from '@/stores/auth'
 
 const route = useRoute()
 const router = useRouter()
 const authStore = useAuthStore()
 const collapsed = ref(false)
+const notices = ref<any[]>([])
+const unreadCount = ref(0)
+let ws: WebSocket | null = null
 
 const menus = computed(() => authStore.user?.menus || [])
 
-function handleCommand(cmd: string) {
+async function loadNotices() {
+  try {
+    const res = await noticeApi.list()
+    notices.value = res.records || []
+    unreadCount.value = res.unreadCount || 0
+  } catch {
+    // ignore
+  }
+}
+
+async function readAll() {
+  await noticeApi.markAllRead()
+  loadNotices()
+}
+
+async function onNoticeClick(n: any) {
+  if (n.isRead === 0) {
+    await noticeApi.markRead(n.id)
+    n.isRead = 1
+    unreadCount.value = Math.max(0, unreadCount.value - 1)
+  }
+  if (n.relatedTicketId) {
+    router.push('/tickets')
+  }
+}
+
+function connectWs() {
+  if (!authStore.token) return
+  const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
+  ws = new WebSocket(`${proto}//${window.location.host}/ws/notice?token=${authStore.token}`)
+  ws.onmessage = (event) => {
+    try {
+      const msg = JSON.parse(event.data)
+      notices.value.unshift(msg)
+      unreadCount.value += 1
+      ElNotification({
+        title: msg.title || '新通知',
+        message: msg.content,
+        type: msg.noticeType === 'URGENT' ? 'warning' : 'info',
+        duration: 5000
+      })
+    } catch {
+      // ignore
+    }
+  }
+}
+
+async function handleCommand(cmd: string) {
   if (cmd === 'profile') {
     router.push('/profile')
   } else if (cmd === 'logout') {
+    try {
+      await authApi.logout()
+    } catch {
+      // ignore
+    }
+    ws?.close()
     authStore.logout()
     router.push('/login')
   } else if (cmd === 'swagger') {
     window.open('http://localhost:8080/swagger-ui.html', '_blank')
   }
 }
+
+onMounted(() => {
+  loadNotices()
+  connectWs()
+})
+
+onBeforeUnmount(() => {
+  ws?.close()
+})
 </script>
 
 <style scoped>
@@ -215,5 +311,52 @@ function handleCommand(cmd: string) {
   background: #f4f6fa;
   padding: 20px;
   overflow-y: auto;
+}
+.notice-badge {
+  margin-right: 4px;
+}
+.notice-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-weight: 600;
+  padding-bottom: 10px;
+  border-bottom: 1px solid #eef2f7;
+}
+.notice-empty {
+  padding: 24px 0;
+  text-align: center;
+  color: #94a3b8;
+  font-size: 13px;
+}
+.notice-list {
+  max-height: 320px;
+  overflow-y: auto;
+}
+.notice-item {
+  padding: 10px 8px;
+  border-bottom: 1px solid #f1f5f9;
+  cursor: pointer;
+}
+.notice-item:hover {
+  background: #f8fafc;
+}
+.notice-item.unread {
+  background: #eff6ff;
+}
+.notice-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: #0f172a;
+}
+.notice-content {
+  font-size: 12px;
+  color: #475569;
+  margin-top: 2px;
+}
+.notice-time {
+  font-size: 11px;
+  color: #94a3b8;
+  margin-top: 4px;
 }
 </style>

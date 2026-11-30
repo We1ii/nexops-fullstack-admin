@@ -63,6 +63,12 @@ const routes: RouteRecordRaw[] = [
         meta: { title: '数据字典', perm: 'sys:dict:list' }
       },
       {
+        path: '/system/online',
+        name: 'SystemOnline',
+        component: () => import('@/views/OnlineUsersView.vue'),
+        meta: { title: '在线用户', perm: 'sys:user:list' }
+      },
+      {
         path: '/profile',
         name: 'Profile',
         component: () => import('@/views/ProfileView.vue'),

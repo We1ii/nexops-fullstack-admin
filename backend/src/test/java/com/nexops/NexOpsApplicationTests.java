@@ -161,4 +161,36 @@ class NexOpsApplicationTests {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data[0].actionType").value("TICKET_ASSIGN"));
     }
+
+    @Test
+    void v13LogoutBlacklistOnlineSessionsAndNoticesWork() throws Exception {
+        MvcResult loginRes = mockMvc.perform(post("/api/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"username\":\"admin\",\"password\":\"admin123\"}"))
+                .andExpect(status().isOk())
+                .andReturn();
+        String token = objectMapper.readTree(loginRes.getResponse().getContentAsString())
+                .path("data").path("token").asText();
+
+        // Online users list works
+        mockMvc.perform(get("/api/system/online")
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.sessions").isArray());
+
+        // Notices endpoint works
+        mockMvc.perform(get("/api/notices")
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.unreadCount").isNumber());
+
+        // Active logout invalidates JWT immediately
+        mockMvc.perform(post("/api/auth/logout")
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(get("/api/auth/me")
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isUnauthorized());
+    }
 }

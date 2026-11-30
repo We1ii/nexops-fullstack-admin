@@ -18,6 +18,13 @@ services:
       timeout: 5s
       retries: 5
 
+  redis:
+    image: redis:7-alpine
+    container_name: nexops-redis
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+
   backend:
     build: ./backend
     container_name: nexops-backend
@@ -25,6 +32,8 @@ services:
     depends_on:
       mysql:
         condition: service_healthy
+      redis:
+        condition: service_started
     environment:
       SPRING_PROFILES_ACTIVE: mysql
       MYSQL_HOST: mysql
@@ -32,6 +41,8 @@ services:
       MYSQL_DB: nexops_db
       MYSQL_USER: root
       MYSQL_PASSWORD: ${MYSQL_PASSWORD:-root123456}
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
     ports:
       - "8080:8080"
 

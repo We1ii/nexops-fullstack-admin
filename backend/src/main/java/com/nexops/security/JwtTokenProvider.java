@@ -10,6 +10,7 @@ import org.springframework.stereotype.Component;
 import javax.crypto.SecretKey;
 import java.nio.charset.StandardCharsets;
 import java.util.Date;
+import java.util.UUID;
 
 @Component
 public class JwtTokenProvider {
@@ -25,9 +26,14 @@ public class JwtTokenProvider {
     }
 
     public String generateToken(Long userId, String username) {
+        return generateToken(userId, username, UUID.randomUUID().toString().replace("-", ""));
+    }
+
+    public String generateToken(Long userId, String username, String jti) {
         Date now = new Date();
         Date expiry = new Date(now.getTime() + expirationMs);
         return Jwts.builder()
+                .setId(jti)
                 .setSubject(username)
                 .claim("uid", userId)
                 .setIssuedAt(now)
@@ -38,6 +44,15 @@ public class JwtTokenProvider {
 
     public String getUsername(String token) {
         return parseClaims(token).getSubject();
+    }
+
+    public String getJti(String token) {
+        return parseClaims(token).getId();
+    }
+
+    public Long getUserId(String token) {
+        Object uid = parseClaims(token).get("uid");
+        return uid != null ? Long.valueOf(uid.toString()) : null;
     }
 
     public boolean validate(String token) {
