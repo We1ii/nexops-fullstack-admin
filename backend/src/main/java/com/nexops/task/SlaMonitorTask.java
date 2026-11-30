@@ -40,5 +40,25 @@ public class SlaMonitorTask {
         if (marked > 0) {
             log.info("SLA Monitor marked {} ticket(s) as overdue.", marked);
         }
+
+        // Auto-close RESOLVED tickets older than 72 hours with default 5-star rating
+        List<OpsTicket> resolvedTickets = ticketMapper.selectList(
+                new LambdaQueryWrapper<OpsTicket>().eq(OpsTicket::getStatus, "RESOLVED"));
+        int autoClosed = 0;
+        for (OpsTicket t : resolvedTickets) {
+            LocalDateTime ref = t.getResolvedTime() != null ? t.getResolvedTime() : t.getUpdateTime();
+            if (ref != null && ref.plusHours(72).isBefore(now)) {
+                t.setStatus("CLOSED");
+                t.setClosedTime(now);
+                if (t.getRating() == null) t.setRating(5);
+                if (t.getFeedback() == null) t.setFeedback("超过 72 小时未验收，系统自动关闭并默认好评");
+                t.setUpdateTime(now);
+                ticketMapper.updateById(t);
+                autoClosed++;
+            }
+        }
+        if (autoClosed > 0) {
+            log.info("SLA Monitor auto-closed {} unaccepted RESOLVED ticket(s).", autoClosed);
+        }
     }
 }

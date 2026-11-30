@@ -165,6 +165,7 @@ public class AuthController {
         profile.put("email", loginUser.getUser().getEmail());
         profile.put("phone", loginUser.getUser().getPhone());
         profile.put("roles", loginUser.getRoles());
+        profile.put("dataScope", loginUser.getDataScope());
         profile.put("permissions", loginUser.getPermissions());
         profile.put("menus", buildMenuTree(navMenus, 0L));
         return profile;

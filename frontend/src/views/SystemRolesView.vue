@@ -14,7 +14,12 @@
         <el-table-column prop="id" label="ID" width="70" />
         <el-table-column prop="roleCode" label="角色编码" width="150" />
         <el-table-column prop="roleName" label="角色名称" width="150" />
-        <el-table-column prop="description" label="职责说明" min-width="240" />
+        <el-table-column prop="dataScope" label="数据权限" width="130">
+          <template #default="{ row }">
+            <el-tag :type="scopeTag(row.dataScope)" size="small">{{ scopeLabel(row.dataScope) }}</el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column prop="description" label="职责说明" min-width="220" />
         <el-table-column label="已授权节点数" width="130">
           <template #default="{ row }">
             <el-tag type="primary" size="small">{{ row.menuIds?.length || 0 }} 项权限</el-tag>
@@ -43,6 +48,13 @@
         </el-form-item>
         <el-form-item label="职责说明">
           <el-input v-model="form.description" />
+        </el-form-item>
+        <el-form-item label="数据权限">
+          <el-select v-model="form.dataScope" style="width: 100%">
+            <el-option label="全部数据 (ALL)" value="ALL" />
+            <el-option label="本部门数据 (DEPT)" value="DEPT" />
+            <el-option label="仅本人数据 (SELF)" value="SELF" />
+          </el-select>
         </el-form-item>
         <el-form-item label="菜单/按钮权限">
           <el-tree
@@ -87,8 +99,12 @@ const form = reactive({
   roleCode: '',
   roleName: '',
   description: '',
+  dataScope: 'ALL',
   status: 1
 })
+
+const scopeLabel = (s?: string) => (s === 'SELF' ? '仅本人数据' : s === 'DEPT' ? '本部门数据' : '全部数据')
+const scopeTag = (s?: string) => (s === 'SELF' ? 'warning' : s === 'DEPT' ? 'primary' : 'success')
 
 async function loadData() {
   loading.value = true
@@ -107,6 +123,7 @@ async function openForm(row?: any) {
     roleCode: row?.roleCode || '',
     roleName: row?.roleName || '',
     description: row?.description || '',
+    dataScope: row?.dataScope || 'ALL',
     status: row?.status ?? 1
   })
   dialogVisible.value = true

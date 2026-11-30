@@ -7,9 +7,11 @@ import com.nexops.common.BusinessException;
 import com.nexops.common.PageResult;
 import com.nexops.common.Result;
 import com.nexops.dto.UserSaveRequest;
+import com.nexops.entity.OpsAsset;
 import com.nexops.entity.SysRole;
 import com.nexops.entity.SysUser;
 import com.nexops.entity.SysUserRole;
+import com.nexops.mapper.OpsAssetMapper;
 import com.nexops.mapper.SysRoleMapper;
 import com.nexops.mapper.SysUserMapper;
 import com.nexops.mapper.SysUserRoleMapper;
@@ -36,6 +38,7 @@ public class SysUserController {
     private final SysUserMapper userMapper;
     private final SysRoleMapper roleMapper;
     private final SysUserRoleMapper userRoleMapper;
+    private final OpsAssetMapper assetMapper;
     private final PasswordEncoder passwordEncoder;
 
     @Operation(summary = "分页查询用户列表")
@@ -141,6 +144,9 @@ public class SysUserController {
         existing.setPhone(req.getPhone());
         existing.setDepartment(req.getDepartment());
         if (req.getStatus() != null) {
+            if (req.getStatus() == 0 && (existing.getStatus() == null || existing.getStatus() == 1)) {
+                assertNoActiveAssets(id);
+            }
             existing.setStatus(req.getStatus());
         }
         if (StringUtils.hasText(req.getPassword())) {
@@ -162,8 +168,18 @@ public class SysUserController {
         if (id == 1L) {
             throw new BusinessException("不能删除超级管理员账号");
         }
+        assertNoActiveAssets(id);
         userMapper.deleteById(id);
         return Result.ok();
+    }
+
+    private void assertNoActiveAssets(Long userId) {
+        Long activeAssets = assetMapper.selectCount(new LambdaQueryWrapper<OpsAsset>()
+                .eq(OpsAsset::getOwnerId, userId)
+                .eq(OpsAsset::getStatus, "IN_USE"));
+        if (activeAssets > 0) {
+            throw new BusinessException("该员工名下仍有 " + activeAssets + " 台在用 IT 资产未归还，请先办理资产退库或交接后再禁用/删除账号");
+        }
     }
 
     private void bindRoles(Long userId, List<Long> roleIds) {

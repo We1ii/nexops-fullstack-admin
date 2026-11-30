@@ -16,6 +16,7 @@ public class SysRole {
     private String roleCode;
     private String roleName;
     private String description;
+    private String dataScope;
     private Integer status;
     @TableLogic
     private Integer deleted;

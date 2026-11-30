@@ -18,9 +18,9 @@
         <div class="kpi-sub">工单解决率 {{ kpi.resolveRate ?? 0 }}%（共 {{ kpi.totalTickets ?? 0 }} 单）</div>
       </div>
       <div class="kpi-card">
-        <div class="kpi-label">平台活跃账号</div>
-        <div class="kpi-value text-indigo">{{ kpi.totalUsers ?? 0 }}</div>
-        <div class="kpi-sub">RBAC 权限隔离运行中</div>
+        <div class="kpi-label">服务满意度 / 活跃用户</div>
+        <div class="kpi-value text-indigo">{{ kpi.avgRating ?? 5.0 }} ★</div>
+        <div class="kpi-sub">平台用户 {{ kpi.totalUsers ?? 0 }} 人 · RBAC + 数据权限隔离</div>
       </div>
     </div>
 

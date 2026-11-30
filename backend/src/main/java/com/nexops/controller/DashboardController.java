@@ -62,6 +62,13 @@ public class DashboardController {
                 : Math.round((completedTickets * 1000.0) / tickets.size()) / 10.0;
         double slaComplianceRate = tickets.isEmpty() ? 100.0
                 : Math.round(((tickets.size() - overdueTickets) * 1000.0) / tickets.size()) / 10.0;
+        double avgRating = tickets.stream()
+                .map(OpsTicket::getRating)
+                .filter(Objects::nonNull)
+                .mapToInt(Integer::intValue)
+                .average()
+                .orElse(5.0);
+        avgRating = Math.round(avgRating * 10.0) / 10.0;
 
         // Ticket status distribution
         Map<String, Long> ticketByStatus = tickets.stream()
@@ -98,6 +105,7 @@ public class DashboardController {
         kpi.put("overdueTickets", overdueTickets);
         kpi.put("resolveRate", resolveRate);
         kpi.put("slaComplianceRate", slaComplianceRate);
+        kpi.put("avgRating", avgRating);
         kpi.put("totalUsers", totalUsers);
 
         Map<String, Object> data = new LinkedHashMap<>();

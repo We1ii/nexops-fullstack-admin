@@ -1,5 +1,6 @@
 package com.nexops.controller;
 
+import com.alibaba.excel.EasyExcel;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.nexops.audit.AuditLog;
@@ -7,6 +8,7 @@ import com.nexops.common.BusinessException;
 import com.nexops.common.PageResult;
 import com.nexops.common.Result;
 import com.nexops.dto.AssetActionRequest;
+import com.nexops.dto.AssetExcelRow;
 import com.nexops.dto.AssetSaveRequest;
 import com.nexops.entity.OpsAsset;
 import com.nexops.entity.OpsAssetLog;
@@ -25,11 +27,14 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
 
 import javax.validation.Valid;
+import java.io.ByteArrayOutputStream;
+import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
-import java.util.List;
+import java.util.*;
 
 @Tag(name = "IT 资产管理")
 @RestController
@@ -53,8 +58,11 @@ public class OpsAssetController {
             @RequestParam(required = false) String scope) {
 
         LambdaQueryWrapper<OpsAsset> qw = buildQuery(keyword, category, status);
-        if ("mine".equals(scope)) {
-            qw.eq(OpsAsset::getOwnerId, SecurityUtils.getCurrentUser().getUserId());
+        com.nexops.security.LoginUser currentUser = SecurityUtils.getCurrentUser();
+        if ("SELF".equals(currentUser.getDataScope()) || "mine".equals(scope)) {
+            qw.eq(OpsAsset::getOwnerId, currentUser.getUserId());
+        } else if ("DEPT".equals(currentUser.getDataScope()) && StringUtils.hasText(currentUser.getUser().getDepartment())) {
+            qw.eq(OpsAsset::getDepartment, currentUser.getUser().getDepartment());
         }
         Page<OpsAsset> page = assetMapper.selectPage(new Page<>(current, size), qw);
         return Result.ok(PageResult.of(page));
@@ -219,6 +227,109 @@ public class OpsAssetController {
     public Result<Void> delete(@PathVariable Long id) {
         assetMapper.deleteById(id);
         return Result.ok();
+    }
+
+    @Operation(summary = "下载 EasyExcel 资产批量导入模板 (.xlsx)")
+    @PreAuthorize("hasAuthority('asset:list')")
+    @GetMapping("/import-template")
+    public ResponseEntity<byte[]> downloadImportTemplate() {
+        List<AssetExcelRow> sample = Collections.singletonList(
+                new AssetExcelRow("LAP-2026-888", "研发备用笔记本", "LAPTOP",
+                        "Lenovo ThinkPad T14", "SN-LN-90001", "总部 10F 资产库",
+                        "产品研发部", "9999.00", "示例行，导入时请修改编号"));
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        EasyExcel.write(out, AssetExcelRow.class).sheet("资产导入模板").doWrite(sample);
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"nexops-asset-template.xlsx\"")
+                .contentType(MediaType.parseMediaType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
+                .body(out.toByteArray());
+    }
+
+    @Operation(summary = "EasyExcel 批量导入资产（逐行校验并返回明细报告）")
+    @PreAuthorize("hasAuthority('asset:edit')")
+    @AuditLog(module = "资产管理", action = "Excel 批量导入资产")
+    @PostMapping("/import")
+    public Result<Map<String, Object>> importExcel(@RequestParam("file") MultipartFile file) {
+        if (file == null || file.isEmpty()) {
+            throw new BusinessException("请上传 Excel 文件");
+        }
+        Set<String> validCategories = new HashSet<>(Arrays.asList("SERVER", "LAPTOP", "NETWORK", "MONITOR", "LICENSE"));
+        List<AssetExcelRow> rows;
+        try {
+            rows = EasyExcel.read(file.getInputStream()).head(AssetExcelRow.class).sheet().doReadSync();
+        } catch (Exception e) {
+            throw new BusinessException("Excel 解析失败，请使用标准模板: " + e.getMessage());
+        }
+
+        int successCount = 0;
+        List<String> errors = new ArrayList<>();
+        Set<String> seenCodes = new HashSet<>();
+        String operator = SecurityUtils.getCurrentUser().getUser().getNickname();
+
+        for (int i = 0; i < rows.size(); i++) {
+            int rowNum = i + 2; // Excel row index (row 1 is header)
+            AssetExcelRow r = rows.get(i);
+            if (r == null || (!StringUtils.hasText(r.getAssetCode()) && !StringUtils.hasText(r.getAssetName()))) {
+                continue;
+            }
+            String code = r.getAssetCode() != null ? r.getAssetCode().trim() : "";
+            String name = r.getAssetName() != null ? r.getAssetName().trim() : "";
+            String cat = r.getCategory() != null ? r.getCategory().trim().toUpperCase() : "";
+
+            if (!StringUtils.hasText(code) || !StringUtils.hasText(name)) {
+                errors.add("第 " + rowNum + " 行：资产编号和资产名称为必填项");
+                continue;
+            }
+            if (!validCategories.contains(cat)) {
+                errors.add("第 " + rowNum + " 行：资产分类 [" + cat + "] 无效，仅支持 SERVER/LAPTOP/NETWORK/MONITOR/LICENSE");
+                continue;
+            }
+            if (!seenCodes.add(code)) {
+                errors.add("第 " + rowNum + " 行：资产编号 [" + code + "] 在文件内重复");
+                continue;
+            }
+            Long exists = assetMapper.selectCount(new LambdaQueryWrapper<OpsAsset>().eq(OpsAsset::getAssetCode, code));
+            if (exists > 0) {
+                errors.add("第 " + rowNum + " 行：资产编号 [" + code + "] 数据库已存在");
+                continue;
+            }
+
+            BigDecimal price = null;
+            if (StringUtils.hasText(r.getPurchasePrice())) {
+                try {
+                    price = new BigDecimal(r.getPurchasePrice().trim());
+                } catch (NumberFormatException ex) {
+                    errors.add("第 " + rowNum + " 行：采购金额格式不正确");
+                    continue;
+                }
+            }
+
+            OpsAsset asset = new OpsAsset();
+            asset.setAssetCode(code);
+            asset.setAssetName(name);
+            asset.setCategory(cat);
+            asset.setBrandModel(r.getBrandModel());
+            asset.setSerialNumber(r.getSerialNumber());
+            asset.setLocation(r.getLocation());
+            asset.setDepartment(r.getDepartment());
+            asset.setPurchasePrice(price);
+            asset.setRemark(r.getRemark());
+            asset.setStatus("IDLE");
+            asset.setVersion(0);
+            asset.setCreateTime(LocalDateTime.now());
+            asset.setUpdateTime(LocalDateTime.now());
+            assetMapper.insert(asset);
+
+            writeAssetLog(asset, "PURCHASE", null, "IDLE", null, null, operator, null, "Excel 批量导入入库");
+            successCount++;
+        }
+
+        Map<String, Object> report = new LinkedHashMap<>();
+        report.put("total", successCount + errors.size());
+        report.put("successCount", successCount);
+        report.put("failCount", errors.size());
+        report.put("errors", errors);
+        return Result.ok(report);
     }
 
     @Operation(summary = "导出资产清单 CSV")

@@ -86,6 +86,14 @@ INSERT INTO sys_menu (id, parent_id, menu_name, menu_type, path, component, perm
 SELECT 18, 8, '在线用户', 'MENU', '/system/online', 'system/online/index', 'sys:user:list', 'Connection', 6
 WHERE NOT EXISTS (SELECT 1 FROM sys_menu WHERE id = 18);
 
+INSERT INTO sys_menu (id, parent_id, menu_name, menu_type, path, component, perm_code, icon, sort_order)
+SELECT 19, 0, '运维知识库', 'MENU', '/kb', 'kb/index', 'kb:list', 'Reading', 4
+WHERE NOT EXISTS (SELECT 1 FROM sys_menu WHERE id = 19);
+
+INSERT INTO sys_menu (id, parent_id, menu_name, menu_type, path, component, perm_code, icon, sort_order)
+SELECT 20, 19, '编辑知识库', 'BUTTON', NULL, NULL, 'kb:edit', NULL, 1
+WHERE NOT EXISTS (SELECT 1 FROM sys_menu WHERE id = 20);
+
 -- Role-Menu bindings
 -- ADMIN gets all 1..13
 INSERT INTO sys_role_menu (id, role_id, menu_id) SELECT 1, 1, 1 WHERE NOT EXISTS (SELECT 1 FROM sys_role_menu WHERE id = 1);
@@ -124,3 +132,10 @@ INSERT INTO sys_role_menu (id, role_id, menu_id) SELECT 27, 1, 15 WHERE NOT EXIS
 INSERT INTO sys_role_menu (id, role_id, menu_id) SELECT 28, 1, 16 WHERE NOT EXISTS (SELECT 1 FROM sys_role_menu WHERE id = 28);
 INSERT INTO sys_role_menu (id, role_id, menu_id) SELECT 29, 1, 17 WHERE NOT EXISTS (SELECT 1 FROM sys_role_menu WHERE id = 29);
 INSERT INTO sys_role_menu (id, role_id, menu_id) SELECT 30, 1, 18 WHERE NOT EXISTS (SELECT 1 FROM sys_role_menu WHERE id = 30);
+
+-- Knowledge Base permissions: ADMIN & OPS can read+edit, EMPLOYEE can read
+INSERT INTO sys_role_menu (id, role_id, menu_id) SELECT 31, 1, 19 WHERE NOT EXISTS (SELECT 1 FROM sys_role_menu WHERE id = 31);
+INSERT INTO sys_role_menu (id, role_id, menu_id) SELECT 32, 1, 20 WHERE NOT EXISTS (SELECT 1 FROM sys_role_menu WHERE id = 32);
+INSERT INTO sys_role_menu (id, role_id, menu_id) SELECT 33, 2, 19 WHERE NOT EXISTS (SELECT 1 FROM sys_role_menu WHERE id = 33);
+INSERT INTO sys_role_menu (id, role_id, menu_id) SELECT 34, 2, 20 WHERE NOT EXISTS (SELECT 1 FROM sys_role_menu WHERE id = 34);
+INSERT INTO sys_role_menu (id, role_id, menu_id) SELECT 35, 3, 19 WHERE NOT EXISTS (SELECT 1 FROM sys_role_menu WHERE id = 35);

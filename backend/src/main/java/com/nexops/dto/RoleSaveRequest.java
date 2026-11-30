@@ -16,6 +16,7 @@ public class RoleSaveRequest {
     private String roleName;
 
     private String description;
+    private String dataScope = "ALL";
     private Integer status = 1;
     private List<Long> menuIds;
 }

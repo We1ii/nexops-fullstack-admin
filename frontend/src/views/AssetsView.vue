@@ -24,6 +24,7 @@
           <el-button type="primary" plain @click="loadList">查询</el-button>
         </div>
         <div class="toolbar-right">
+          <el-button v-perm="'asset:edit'" icon="Upload" @click="openImport">Excel 批量导入</el-button>
           <el-button icon="Download" @click="exportCsv">导出 CSV</el-button>
           <el-button v-perm="'asset:edit'" type="primary" icon="Plus" @click="openForm()">新增资产</el-button>
         </div>
@@ -211,6 +212,35 @@
         </div>
       </template>
     </el-drawer>
+
+    <!-- EasyExcel Batch Import Dialog -->
+    <el-dialog v-model="importVisible" title="EasyExcel 资产批量导入" width="540px">
+      <div style="margin-bottom: 14px; display: flex; justify-content: space-between; align-items: center">
+        <span style="font-size: 13px; color: #475569">请先下载标准模板，按模板填写后上传（支持 .xlsx）</span>
+        <el-button type="primary" link icon="Download" @click="downloadTemplate">下载标准模板</el-button>
+      </div>
+      <el-upload
+        drag
+        accept=".xlsx,.xls"
+        :show-file-list="false"
+        :http-request="handleImportExcel"
+      >
+        <el-icon class="el-icon--upload"><UploadFilled /></el-icon>
+        <div class="el-upload__text">将 Excel 文件拖到此处，或 <em>点击选择上传</em></div>
+      </el-upload>
+
+      <div v-if="importReport" class="import-report">
+        <el-alert
+          :title="`导入完成：共 ${importReport.total} 条，成功 ${importReport.successCount} 条，失败 ${importReport.failCount} 条`"
+          :type="importReport.failCount === 0 ? 'success' : 'warning'"
+          :closable="false"
+          show-icon
+        />
+        <ul v-if="importReport.errors && importReport.errors.length > 0" class="error-list">
+          <li v-for="(err, idx) in importReport.errors" :key="idx">{{ err }}</li>
+        </ul>
+      </div>
+    </el-dialog>
   </div>
 </template>
 
@@ -230,6 +260,8 @@ const lifecycleVisible = ref(false)
 const activeAsset = ref<any>(null)
 const assetLogs = ref<any[]>([])
 const actionForm = reactive({ targetOwnerId: undefined as number | undefined, targetLocation: '', remark: '' })
+const importVisible = ref(false)
+const importReport = ref<any>(null)
 
 const query = reactive({ current: 1, size: 10, keyword: '', category: '', status: '', scope: '' })
 const dialogVisible = ref(false)
@@ -367,9 +399,43 @@ async function doAssetAction(actionType: string) {
   assetLogs.value = await assetApi.logs(activeAsset.value.id)
   loadList()
 }
+
+function openImport() {
+  importReport.value = null
+  importVisible.value = true
+}
+
+async function downloadTemplate() {
+  const blob = await assetApi.downloadTemplate()
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = 'nexops-asset-template.xlsx'
+  a.click()
+  URL.revokeObjectURL(url)
+}
+
+async function handleImportExcel(options: any) {
+  importReport.value = await assetApi.importExcel(options.file)
+  if (importReport.value.successCount > 0) {
+    ElMessage.success(`成功导入 ${importReport.value.successCount} 条资产`)
+    loadList()
+  }
+}
 </script>
 
 <style scoped>
+.import-report {
+  margin-top: 16px;
+}
+.error-list {
+  margin: 10px 0 0;
+  padding-left: 18px;
+  font-size: 12px;
+  color: #dc2626;
+  max-height: 140px;
+  overflow-y: auto;
+}
 .lifecycle-box {
   margin-top: 18px;
   padding-top: 14px;

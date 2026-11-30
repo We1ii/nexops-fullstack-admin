@@ -139,7 +139,43 @@
           <el-descriptions-item v-if="currentDetail.ticket.resolution" label="处理方案" :span="2">
             {{ currentDetail.ticket.resolution }}
           </el-descriptions-item>
+          <el-descriptions-item v-if="currentDetail.ticket.rating" label="验收满意度" :span="2">
+            <div style="display: flex; align-items: center; gap: 10px">
+              <el-rate :model-value="currentDetail.ticket.rating" disabled />
+              <span v-if="currentDetail.ticket.feedback" style="color: #475569">{{ currentDetail.ticket.feedback }}</span>
+            </div>
+          </el-descriptions-item>
         </el-descriptions>
+
+        <!-- Requester Acceptance & Rating Box -->
+        <div
+          v-if="currentDetail.ticket.status === 'RESOLVED' && (currentDetail.ticket.requesterId === authStore.user?.id || authStore.user?.roles?.includes('ADMIN'))"
+          class="accept-box"
+        >
+          <div class="section-title">申请人验收与满意度评价</div>
+          <el-form :model="acceptForm" label-width="76px" size="small">
+            <el-form-item label="满意度">
+              <el-rate v-model="acceptForm.rating" show-text :texts="['极差', '较差', '一般', '满意', '非常满意']" />
+            </el-form-item>
+            <el-form-item label="评价/原因">
+              <el-input v-model="acceptForm.feedback" placeholder="满意可直接验收关闭；若问题未解决请填写打回原因" />
+            </el-form-item>
+          </el-form>
+          <div class="transition-btns">
+            <el-button type="success" size="small" @click="submitAccept(true)">确认验收并关闭</el-button>
+            <el-button type="danger" plain size="small" @click="submitAccept(false)">未解决，打回重做</el-button>
+          </div>
+        </div>
+
+        <!-- One-click convert resolved/closed ticket to Knowledge Base -->
+        <div
+          v-if="authStore.hasPerm('kb:edit') && (currentDetail.ticket.status === 'RESOLVED' || currentDetail.ticket.status === 'CLOSED')"
+          style="margin-top: 14px; display: flex; justify-content: flex-end"
+        >
+          <el-button type="success" plain size="small" icon="Reading" @click="convertToKb">
+            一键沉淀到运维知识库
+          </el-button>
+        </div>
 
         <!-- State Machine Actions -->
         <div v-if="authStore.hasPerm('ticket:handle') && currentDetail.nextStatuses.length > 0" class="transition-box">
@@ -216,10 +252,12 @@
 
 <script setup lang="ts">
 import { onMounted, reactive, ref } from 'vue'
+import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { assetApi, ticketApi, userApi } from '@/api'
+import { assetApi, kbApi, ticketApi, userApi } from '@/api'
 import { useAuthStore } from '@/stores/auth'
 
+const router = useRouter()
 const authStore = useAuthStore()
 const loading = ref(false)
 const submitting = ref(false)
@@ -243,6 +281,7 @@ const createForm = reactive({
 const detailVisible = ref(false)
 const currentDetail = ref<any>(null)
 const transForm = reactive({ assigneeId: undefined as number | undefined, resolution: '', comment: '' })
+const acceptForm = reactive({ rating: 5, feedback: '' })
 const commentText = ref('')
 
 const statusMap: Record<string, string> = {
@@ -316,7 +355,21 @@ async function openDetail(id: number) {
   transForm.assigneeId = currentDetail.value.ticket.assigneeId || undefined
   transForm.resolution = currentDetail.value.ticket.resolution || ''
   transForm.comment = ''
+  acceptForm.rating = 5
+  acceptForm.feedback = ''
   detailVisible.value = true
+}
+
+async function submitAccept(approved: boolean) {
+  if (!currentDetail.value) return
+  await ticketApi.accept(currentDetail.value.ticket.id, {
+    approved,
+    rating: acceptForm.rating,
+    feedback: acceptForm.feedback
+  })
+  ElMessage.success(approved ? '已确认验收并关闭工单' : '已打回处理人重新排查')
+  await openDetail(currentDetail.value.ticket.id)
+  loadList()
 }
 
 async function doTransition(targetStatus: string) {
@@ -356,6 +409,14 @@ async function downloadAtt(att: any) {
   URL.revokeObjectURL(url)
 }
 
+async function convertToKb() {
+  if (!currentDetail.value) return
+  await kbApi.fromTicket(currentDetail.value.ticket.id)
+  ElMessage.success('已沉淀到运维知识库，即将前往查看')
+  detailVisible.value = false
+  router.push('/kb')
+}
+
 onMounted(() => {
   loadList()
   loadOptions()
@@ -367,6 +428,13 @@ onMounted(() => {
   margin-top: 20px;
   padding-top: 16px;
   border-top: 1px solid #eef2f7;
+}
+.accept-box {
+  margin-top: 16px;
+  padding: 14px 16px;
+  background: #f0fdf4;
+  border: 1px solid #bbf7d0;
+  border-radius: 10px;
 }
 .section-title {
   font-size: 14px;

@@ -30,6 +30,7 @@ public class DataInitializer implements CommandLineRunner {
     private final OpsAssetLogMapper assetLogMapper;
     private final OpsTicketMapper ticketMapper;
     private final OpsTicketCommentMapper commentMapper;
+    private final OpsKbArticleMapper kbArticleMapper;
     private final SysAuditLogMapper auditLogMapper;
     private final PasswordEncoder passwordEncoder;
     private final JdbcTemplate jdbcTemplate;
@@ -44,9 +45,49 @@ public class DataInitializer implements CommandLineRunner {
         seedAssets();
         seedAssetLogs();
         seedTickets();
+        seedKbArticles();
         seedAuditLogs();
         slaMonitorTask.scanOverdueTickets();
         log.info("NexOps initial demo data check complete.");
+    }
+
+    private void seedKbArticles() {
+        if (kbArticleMapper.selectCount(null) > 0) {
+            return;
+        }
+        insertKb("核心交换机光模块丢包排查标准手册", "INCIDENT", "交换机,光模块,丢包,网络",
+                "## 1. 现象特征\nPrometheus 持续上报端口 CRC 错包或丢包率 > 1%。\n\n" +
+                        "## 2. 排查步骤\n1. 登录交换机执行 `show interfaces transceiver detail` 查看光衰指标（正常范围 -3dBm ~ -12dBm）。\n" +
+                        "2. 若 RX Power 低于 -15dBm，优先清洁光纤跳线端面并更换备用 SFP+ 光模块。\n" +
+                        "3. 更换后持续观察 15 分钟确认丢包归零并更新资产维修履历。",
+                2L, "林致远");
+
+        insertKb("生产 MySQL 只读账号权限开通规范", "ACCESS", "MySQL,权限,安全规范",
+                "## 1. 审批要求\n申请生产从库只读权限必须提供部门负责人邮件审批，单次有效期不超过 30 天。\n\n" +
+                        "## 2. 执行步骤\n1. 仅在只读从库创建账号，禁止开放写权限与敏感隐私字段。\n" +
+                        "2. 绑定跳板机源 IP 白名单并设置密码复杂度策略。\n" +
+                        "3. 到期前 3 天由运维定时任务回收账号。",
+                1L, "陈明远");
+
+        insertKb("企业办公区 Wi-Fi 认证超时排查指南", "INCIDENT", "Wi-Fi,DHCP,AC控制器",
+                "## 1. 常见原因\n会议室高峰期终端接入密集导致 DHCP 地址池耗尽或 Portal 认证响应延迟。\n\n" +
+                        "## 2. 处理方案\n1. 检查 AC 控制器在线终端数与 DHCP 地址池利用率。\n" +
+                        "2. 将办公网段 DHCP 租期从 24 小时调整为 4 小时，释放僵尸终端占用的 IP。",
+                2L, "林致远");
+    }
+
+    private void insertKb(String title, String category, String tags, String content, Long authorId, String authorName) {
+        OpsKbArticle a = new OpsKbArticle();
+        a.setTitle(title);
+        a.setCategory(category);
+        a.setTags(tags);
+        a.setContent(content);
+        a.setAuthorId(authorId);
+        a.setAuthorName(authorName);
+        a.setViewCount(12);
+        a.setCreateTime(LocalDateTime.now().minusDays(4));
+        a.setUpdateTime(LocalDateTime.now().minusDays(1));
+        kbArticleMapper.insert(a);
     }
 
     private void ensureV12Columns() {
@@ -58,6 +99,26 @@ public class DataInitializer implements CommandLineRunner {
         try {
             jdbcTemplate.execute("ALTER TABLE ops_ticket ADD COLUMN overdue TINYINT NOT NULL DEFAULT 0");
             log.info("Added ops_ticket.overdue column for SLA monitoring.");
+        } catch (Exception ignored) {
+        }
+        try {
+            jdbcTemplate.execute("ALTER TABLE sys_role ADD COLUMN data_scope VARCHAR(20) NOT NULL DEFAULT 'ALL'");
+            log.info("Added sys_role.data_scope column for row-level data permissions.");
+        } catch (Exception ignored) {
+        }
+        try {
+            jdbcTemplate.execute("ALTER TABLE ops_ticket ADD COLUMN rating TINYINT");
+            log.info("Added ops_ticket.rating column.");
+        } catch (Exception ignored) {
+        }
+        try {
+            jdbcTemplate.execute("ALTER TABLE ops_ticket ADD COLUMN feedback VARCHAR(500)");
+            log.info("Added ops_ticket.feedback column.");
+        } catch (Exception ignored) {
+        }
+        try {
+            // Ensure EMPLOYEE role defaults to SELF data scope for realistic row-level isolation
+            jdbcTemplate.execute("UPDATE sys_role SET data_scope = 'SELF' WHERE role_code = 'EMPLOYEE'");
         } catch (Exception ignored) {
         }
     }

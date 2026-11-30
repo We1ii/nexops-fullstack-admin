@@ -193,4 +193,93 @@ class NexOpsApplicationTests {
                         .header("Authorization", "Bearer " + token))
                 .andExpect(status().isUnauthorized());
     }
+
+    @Test
+    void v14ExcelTemplateAndKnowledgeBaseWork() throws Exception {
+        MvcResult loginRes = mockMvc.perform(post("/api/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"username\":\"admin\",\"password\":\"admin123\"}"))
+                .andExpect(status().isOk())
+                .andReturn();
+        String token = objectMapper.readTree(loginRes.getResponse().getContentAsString())
+                .path("data").path("token").asText();
+
+        // 1. Download EasyExcel template (.xlsx)
+        MvcResult tplRes = mockMvc.perform(get("/api/assets/import-template")
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andReturn();
+        assertThat(tplRes.getResponse().getContentAsByteArray().length).isGreaterThan(100);
+
+        // 2. Query KB list
+        mockMvc.perform(get("/api/kb")
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.total").isNumber());
+    }
+
+    @Test
+    void v15DataScopeRequesterAcceptAndOffboardingAssetCheck() throws Exception {
+        // 1. Login as alice (EMPLOYEE -> SELF data scope)
+        MvcResult aliceLogin = mockMvc.perform(post("/api/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"username\":\"alice\",\"password\":\"admin123\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.user.dataScope").value("SELF"))
+                .andReturn();
+        String aliceToken = objectMapper.readTree(aliceLogin.getResponse().getContentAsString())
+                .path("data").path("token").asText();
+
+        // Alice only sees her own assets (not all 8+ assets)
+        MvcResult aliceAssets = mockMvc.perform(get("/api/assets")
+                        .header("Authorization", "Bearer " + aliceToken))
+                .andExpect(status().isOk())
+                .andReturn();
+        long aliceAssetCount = objectMapper.readTree(aliceAssets.getResponse().getContentAsString())
+                .path("data").path("total").asLong();
+        assertThat(aliceAssetCount).isGreaterThan(0).isLessThan(5);
+
+        // 2. Login as admin -> trying to delete alice must be blocked because she holds IN_USE assets!
+        MvcResult adminLogin = mockMvc.perform(post("/api/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"username\":\"admin\",\"password\":\"admin123\"}"))
+                .andExpect(status().isOk())
+                .andReturn();
+        String adminToken = objectMapper.readTree(adminLogin.getResponse().getContentAsString())
+                .path("data").path("token").asText();
+
+        mockMvc.perform(delete("/api/system/users/3")
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(400));
+
+        // 3. Alice creates ticket -> admin resolves -> alice accepts with 5-star rating!
+        MvcResult tRes = mockMvc.perform(post("/api/tickets")
+                        .header("Authorization", "Bearer " + aliceToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"title\":\"v1.5 验收闭环测试\",\"description\":\"测试申请人亲自验收评分\",\"category\":\"ACCESS\",\"priority\":\"LOW\"}"))
+                .andExpect(status().isOk())
+                .andReturn();
+        long tid = objectMapper.readTree(tRes.getResponse().getContentAsString())
+                .path("data").path("id").asLong();
+
+        mockMvc.perform(post("/api/tickets/" + tid + "/transition")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"targetStatus\":\"IN_PROGRESS\"}"))
+                .andExpect(status().isOk());
+        mockMvc.perform(post("/api/tickets/" + tid + "/transition")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"targetStatus\":\"RESOLVED\",\"resolution\":\"已开通\"}"))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(post("/api/tickets/" + tid + "/accept")
+                        .header("Authorization", "Bearer " + aliceToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"approved\":true,\"rating\":5,\"feedback\":\"响应很快，非常满意\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("CLOSED"))
+                .andExpect(jsonPath("$.data.rating").value(5));
+    }
 }

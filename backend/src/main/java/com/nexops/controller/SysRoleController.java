@@ -47,6 +47,7 @@ public class SysRoleController {
             m.put("roleCode", role.getRoleCode());
             m.put("roleName", role.getRoleName());
             m.put("description", role.getDescription());
+            m.put("dataScope", role.getDataScope() != null ? role.getDataScope() : "ALL");
             m.put("status", role.getStatus());
             m.put("createTime", role.getCreateTime());
             m.put("menuIds", menuIds);
@@ -79,6 +80,7 @@ public class SysRoleController {
         role.setRoleCode(req.getRoleCode().toUpperCase());
         role.setRoleName(req.getRoleName());
         role.setDescription(req.getDescription());
+        role.setDataScope(req.getDataScope() != null ? req.getDataScope() : "ALL");
         role.setStatus(req.getStatus() == null ? 1 : req.getStatus());
         role.setCreateTime(LocalDateTime.now());
         role.setUpdateTime(LocalDateTime.now());
@@ -99,6 +101,9 @@ public class SysRoleController {
         }
         role.setRoleName(req.getRoleName());
         role.setDescription(req.getDescription());
+        if (req.getDataScope() != null) {
+            role.setDataScope(req.getDataScope());
+        }
         if (req.getStatus() != null) {
             role.setStatus(req.getStatus());
         }

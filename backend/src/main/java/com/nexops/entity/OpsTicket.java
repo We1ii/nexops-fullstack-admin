@@ -28,6 +28,8 @@ public class OpsTicket {
     private String resolution;
     private Integer slaHours;
     private Integer overdue;
+    private Integer rating;
+    private String feedback;
     private LocalDateTime resolvedTime;
     private LocalDateTime closedTime;
     @TableLogic

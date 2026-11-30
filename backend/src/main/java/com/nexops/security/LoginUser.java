@@ -17,12 +17,14 @@ public class LoginUser implements UserDetails {
     private final SysUser user;
     private final Set<String> permissions;
     private final List<String> roles;
+    private final String dataScope;
     private final Collection<? extends GrantedAuthority> authorities;
 
-    public LoginUser(SysUser user, List<String> roles, Set<String> permissions) {
+    public LoginUser(SysUser user, List<String> roles, Set<String> permissions, String dataScope) {
         this.user = user;
         this.roles = roles;
         this.permissions = permissions;
+        this.dataScope = dataScope != null ? dataScope : "SELF";
         List<SimpleGrantedAuthority> auths = permissions.stream()
                 .map(SimpleGrantedAuthority::new)
                 .collect(Collectors.toList());

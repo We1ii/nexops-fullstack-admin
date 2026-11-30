@@ -20,6 +20,7 @@ export interface UserProfile {
   email?: string
   phone?: string
   roles: string[]
+  dataScope?: string
   permissions: string[]
   menus: MenuItem[]
 }
@@ -85,8 +86,28 @@ export const assetApi = {
   delete: (id: number) => request.delete(`/assets/${id}`),
   logs: (id: number) => request.get<any, any[]>(`/assets/${id}/logs`),
   action: (id: number, data: any) => request.post(`/assets/${id}/action`, data),
+  downloadTemplate: () =>
+    request.get<any, Blob>('/assets/import-template', { responseType: 'blob' }),
+  importExcel: (file: File) => {
+    const fd = new FormData()
+    fd.append('file', file)
+    return request.post<any, { total: number; successCount: number; failCount: number; errors: string[] }>(
+      '/assets/import',
+      fd,
+      { headers: { 'Content-Type': 'multipart/form-data' } }
+    )
+  },
   exportCsv: (params: Record<string, any>) =>
     request.get<any, Blob>('/assets/export', { params, responseType: 'blob' })
+}
+
+export const kbApi = {
+  page: (params: Record<string, any>) => request.get<any, PageResult<any>>('/kb', { params }),
+  detail: (id: number) => request.get<any, any>(`/kb/${id}`),
+  create: (data: any) => request.post('/kb', data),
+  update: (id: number, data: any) => request.put(`/kb/${id}`, data),
+  delete: (id: number) => request.delete(`/kb/${id}`),
+  fromTicket: (ticketId: number) => request.post<any, any>(`/kb/from-ticket/${ticketId}`)
 }
 
 export const ticketApi = {
@@ -95,6 +116,8 @@ export const ticketApi = {
   detail: (id: number) => request.get<any, any>(`/tickets/${id}`),
   create: (data: any) => request.post('/tickets', data),
   transition: (id: number, data: any) => request.post(`/tickets/${id}/transition`, data),
+  accept: (id: number, data: { approved: boolean; rating?: number; feedback?: string }) =>
+    request.post(`/tickets/${id}/accept`, data),
   addComment: (id: number, content: string) =>
     request.post(`/tickets/${id}/comments`, { content }),
   uploadAttachment: (id: number, file: File) => {

@@ -23,6 +23,7 @@ CREATE TABLE IF NOT EXISTS sys_role (
     role_code VARCHAR(50) NOT NULL UNIQUE,
     role_name VARCHAR(50) NOT NULL,
     description VARCHAR(200),
+    data_scope VARCHAR(20) NOT NULL DEFAULT 'ALL' COMMENT 'ALL, DEPT, SELF',
     status TINYINT NOT NULL DEFAULT 1,
     deleted TINYINT NOT NULL DEFAULT 0,
     create_time DATETIME DEFAULT CURRENT_TIMESTAMP,
@@ -108,6 +109,8 @@ CREATE TABLE IF NOT EXISTS ops_ticket (
     resolution VARCHAR(1000),
     sla_hours INT NOT NULL DEFAULT 24,
     overdue TINYINT NOT NULL DEFAULT 0,
+    rating TINYINT,
+    feedback VARCHAR(500),
     resolved_time DATETIME,
     closed_time DATETIME,
     deleted TINYINT NOT NULL DEFAULT 0,
@@ -194,4 +197,20 @@ CREATE TABLE IF NOT EXISTS sys_notice (
     is_read TINYINT NOT NULL DEFAULT 0,
     related_ticket_id BIGINT,
     create_time DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS ops_kb_article (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    title VARCHAR(180) NOT NULL,
+    category VARCHAR(40) NOT NULL DEFAULT 'INCIDENT',
+    tags VARCHAR(200),
+    content TEXT NOT NULL,
+    author_id BIGINT NOT NULL,
+    author_name VARCHAR(50) NOT NULL,
+    source_ticket_id BIGINT,
+    source_ticket_no VARCHAR(50),
+    view_count INT NOT NULL DEFAULT 0,
+    deleted TINYINT NOT NULL DEFAULT 0,
+    create_time DATETIME DEFAULT CURRENT_TIMESTAMP,
+    update_time DATETIME DEFAULT CURRENT_TIMESTAMP
 );

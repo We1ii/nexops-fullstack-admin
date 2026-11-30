@@ -33,6 +33,12 @@ const routes: RouteRecordRaw[] = [
         meta: { title: 'IT 资产管理', perm: 'asset:list' }
       },
       {
+        path: '/kb',
+        name: 'KnowledgeBase',
+        component: () => import('@/views/KnowledgeBaseView.vue'),
+        meta: { title: '运维知识库', perm: 'kb:list' }
+      },
+      {
         path: '/system/users',
         name: 'SystemUsers',
         component: () => import('@/views/SystemUsersView.vue'),

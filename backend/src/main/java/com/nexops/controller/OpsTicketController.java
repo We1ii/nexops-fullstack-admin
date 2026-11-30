@@ -6,6 +6,7 @@ import com.nexops.audit.AuditLog;
 import com.nexops.common.BusinessException;
 import com.nexops.common.PageResult;
 import com.nexops.common.Result;
+import com.nexops.dto.TicketAcceptRequest;
 import com.nexops.dto.TicketCommentRequest;
 import com.nexops.dto.TicketCreateRequest;
 import com.nexops.dto.TicketTransitionRequest;
@@ -105,10 +106,26 @@ public class OpsTicketController {
         if (StringUtils.hasText(category)) {
             qw.eq(OpsTicket::getCategory, category);
         }
+        LoginUser currentUser = SecurityUtils.getCurrentUser();
+        if ("SELF".equals(currentUser.getDataScope())) {
+            qw.and(w -> w.eq(OpsTicket::getRequesterId, currentUser.getUserId())
+                    .or().eq(OpsTicket::getAssigneeId, currentUser.getUserId()));
+        } else if ("DEPT".equals(currentUser.getDataScope()) && StringUtils.hasText(currentUser.getUser().getDepartment())) {
+            List<SysUser> deptUsers = userMapper.selectList(new LambdaQueryWrapper<SysUser>()
+                    .eq(SysUser::getDepartment, currentUser.getUser().getDepartment()));
+            List<Long> deptUserIds = new ArrayList<>();
+            for (SysUser u : deptUsers) deptUserIds.add(u.getId());
+            if (!deptUserIds.isEmpty()) {
+                qw.and(w -> w.in(OpsTicket::getRequesterId, deptUserIds)
+                        .or().in(OpsTicket::getAssigneeId, deptUserIds));
+            } else {
+                qw.eq(OpsTicket::getRequesterId, currentUser.getUserId());
+            }
+        }
         if ("mine".equals(scope)) {
-            qw.eq(OpsTicket::getRequesterId, SecurityUtils.getCurrentUser().getUserId());
+            qw.eq(OpsTicket::getRequesterId, currentUser.getUserId());
         } else if ("assigned".equals(scope)) {
-            qw.eq(OpsTicket::getAssigneeId, SecurityUtils.getCurrentUser().getUserId());
+            qw.eq(OpsTicket::getAssigneeId, currentUser.getUserId());
         }
         qw.orderByDesc(OpsTicket::getId);
 
@@ -278,6 +295,56 @@ public class OpsTicketController {
             }
         }
 
+        // Cross-table transaction sync: INCIDENT ticket IN_PROGRESS -> asset MAINTENANCE; RESOLVED/CLOSED -> restore asset
+        if ("INCIDENT".equals(ticket.getCategory()) && ticket.getAssetId() != null) {
+            OpsAsset asset = assetMapper.selectById(ticket.getAssetId());
+            if (asset != null && !"SCRAPPED".equals(asset.getStatus())) {
+                if ("IN_PROGRESS".equals(target) && !"MAINTENANCE".equals(asset.getStatus())) {
+                    String fromStatus = asset.getStatus();
+                    asset.setStatus("MAINTENANCE");
+                    asset.setUpdateTime(LocalDateTime.now());
+                    if (assetMapper.updateById(asset) == 0) {
+                        throw new BusinessException("关联资产并发状态冲突，请刷新重试");
+                    }
+                    OpsAssetLog assetLog = new OpsAssetLog();
+                    assetLog.setAssetId(asset.getId());
+                    assetLog.setAssetCode(asset.getAssetCode());
+                    assetLog.setActionType("REPAIR");
+                    assetLog.setFromStatus(fromStatus);
+                    assetLog.setToStatus("MAINTENANCE");
+                    assetLog.setFromOwner(asset.getOwnerName());
+                    assetLog.setToOwner(asset.getOwnerName());
+                    assetLog.setOperatorName(operator.getUser().getNickname());
+                    assetLog.setTicketNo(ticket.getTicketNo());
+                    assetLog.setRemark("故障工单接单处理，资产自动进入维修状态");
+                    assetLog.setCreateTime(LocalDateTime.now());
+                    assetLogMapper.insert(assetLog);
+                    addTimeline(id, operator, "STATUS_CHANGE", "关联资产 " + asset.getAssetCode() + " 已自动标记为维修中 (MAINTENANCE)");
+                } else if (("RESOLVED".equals(target) || "CLOSED".equals(target)) && "MAINTENANCE".equals(asset.getStatus())) {
+                    String restoredStatus = asset.getOwnerId() != null ? "IN_USE" : "IDLE";
+                    asset.setStatus(restoredStatus);
+                    asset.setUpdateTime(LocalDateTime.now());
+                    if (assetMapper.updateById(asset) == 0) {
+                        throw new BusinessException("关联资产并发状态冲突，请刷新重试");
+                    }
+                    OpsAssetLog assetLog = new OpsAssetLog();
+                    assetLog.setAssetId(asset.getId());
+                    assetLog.setAssetCode(asset.getAssetCode());
+                    assetLog.setActionType("FINISH_REPAIR");
+                    assetLog.setFromStatus("MAINTENANCE");
+                    assetLog.setToStatus(restoredStatus);
+                    assetLog.setFromOwner(asset.getOwnerName());
+                    assetLog.setToOwner(asset.getOwnerName());
+                    assetLog.setOperatorName(operator.getUser().getNickname());
+                    assetLog.setTicketNo(ticket.getTicketNo());
+                    assetLog.setRemark("故障工单已解决，资产自动恢复正常状态");
+                    assetLog.setCreateTime(LocalDateTime.now());
+                    assetLogMapper.insert(assetLog);
+                    addTimeline(id, operator, "STATUS_CHANGE", "关联资产 " + asset.getAssetCode() + " 已自动恢复为 " + restoredStatus);
+                }
+            }
+        }
+
         String note = "状态由 " + currentStatus + " 变更为 " + target;
         if (StringUtils.hasText(req.getComment())) {
             note += "；备注：" + req.getComment();
@@ -291,6 +358,63 @@ public class OpsTicketController {
                     "工单状态更新：" + ticket.getTicketNo(),
                     operator.getUser().getNickname() + " 将您的工单《" + ticket.getTitle() + "》变更为 " + target,
                     "TICKET", ticket.getId());
+        }
+        return Result.ok(ticket);
+    }
+
+    @Operation(summary = "申请人验收评价（确认关闭并评分，或打回重做）")
+    @PreAuthorize("hasAuthority('ticket:list')")
+    @AuditLog(module = "工单中心", action = "申请人验收评价")
+    @PostMapping("/{id}/accept")
+    @Transactional(rollbackFor = Exception.class)
+    public Result<OpsTicket> accept(@PathVariable Long id, @Valid @RequestBody TicketAcceptRequest req) {
+        OpsTicket ticket = ticketMapper.selectById(id);
+        if (ticket == null) {
+            throw new BusinessException("工单不存在");
+        }
+        if (!"RESOLVED".equals(ticket.getStatus())) {
+            throw new BusinessException("仅待验收 (RESOLVED) 状态的工单允许验收操作");
+        }
+        LoginUser currentUser = SecurityUtils.getCurrentUser();
+        boolean isRequester = Objects.equals(ticket.getRequesterId(), currentUser.getUserId());
+        boolean isAdmin = currentUser.getRoles().contains("ADMIN");
+        if (!isRequester && !isAdmin) {
+            throw new BusinessException(403, "仅工单申请人本人可执行验收评价");
+        }
+
+        if (Boolean.TRUE.equals(req.getApproved())) {
+            int stars = req.getRating() != null ? req.getRating() : 5;
+            ticket.setStatus("CLOSED");
+            ticket.setClosedTime(LocalDateTime.now());
+            ticket.setRating(stars);
+            ticket.setFeedback(req.getFeedback());
+            ticket.setUpdateTime(LocalDateTime.now());
+            ticketMapper.updateById(ticket);
+
+            String note = "申请人已确认验收并关闭工单，满意度：" + stars + " 星"
+                    + (StringUtils.hasText(req.getFeedback()) ? "；评价：" + req.getFeedback() : "");
+            addTimeline(id, currentUser, "STATUS_CHANGE", note);
+
+            if (ticket.getAssigneeId() != null && !Objects.equals(ticket.getAssigneeId(), currentUser.getUserId())) {
+                noticeService.sendNotice(ticket.getAssigneeId(),
+                        "工单已验收好评：" + ticket.getTicketNo(),
+                        currentUser.getUser().getNickname() + " 已验收关闭《" + ticket.getTitle() + "》，评分 " + stars + " 星",
+                        "TICKET", ticket.getId());
+            }
+        } else {
+            ticket.setStatus("IN_PROGRESS");
+            ticket.setUpdateTime(LocalDateTime.now());
+            ticketMapper.updateById(ticket);
+
+            String reason = StringUtils.hasText(req.getFeedback()) ? req.getFeedback() : "问题尚未完全解决";
+            addTimeline(id, currentUser, "STATUS_CHANGE", "申请人验收未通过，已打回重新处理；原因：" + reason);
+
+            if (ticket.getAssigneeId() != null && !Objects.equals(ticket.getAssigneeId(), currentUser.getUserId())) {
+                noticeService.sendNotice(ticket.getAssigneeId(),
+                        "工单被打回重做：" + ticket.getTicketNo(),
+                        currentUser.getUser().getNickname() + " 打回了《" + ticket.getTitle() + "》：" + reason,
+                        "URGENT", ticket.getId());
+            }
         }
         return Result.ok(ticket);
     }
