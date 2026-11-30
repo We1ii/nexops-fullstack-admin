@@ -70,9 +70,25 @@ CREATE TABLE IF NOT EXISTS ops_asset (
     purchase_date DATE,
     purchase_price DECIMAL(12, 2),
     remark VARCHAR(500),
+    version INT NOT NULL DEFAULT 0,
     deleted TINYINT NOT NULL DEFAULT 0,
     create_time DATETIME DEFAULT CURRENT_TIMESTAMP,
     update_time DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS ops_asset_log (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    asset_id BIGINT NOT NULL,
+    asset_code VARCHAR(50) NOT NULL,
+    action_type VARCHAR(30) NOT NULL COMMENT 'PURCHASE, ASSIGN, RETURN, REPAIR, FINISH_REPAIR, SCRAP, TICKET_ASSIGN',
+    from_status VARCHAR(20),
+    to_status VARCHAR(20),
+    from_owner VARCHAR(50),
+    to_owner VARCHAR(50),
+    operator_name VARCHAR(50) NOT NULL,
+    ticket_no VARCHAR(50),
+    remark VARCHAR(500),
+    create_time DATETIME DEFAULT CURRENT_TIMESTAMP
 );
 
 CREATE TABLE IF NOT EXISTS ops_ticket (
@@ -91,11 +107,23 @@ CREATE TABLE IF NOT EXISTS ops_ticket (
     assignee_name VARCHAR(50),
     resolution VARCHAR(1000),
     sla_hours INT NOT NULL DEFAULT 24,
+    overdue TINYINT NOT NULL DEFAULT 0,
     resolved_time DATETIME,
     closed_time DATETIME,
     deleted TINYINT NOT NULL DEFAULT 0,
     create_time DATETIME DEFAULT CURRENT_TIMESTAMP,
     update_time DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS ops_ticket_attachment (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    ticket_id BIGINT NOT NULL,
+    file_name VARCHAR(200) NOT NULL,
+    stored_name VARCHAR(200) NOT NULL,
+    content_type VARCHAR(100),
+    file_size BIGINT NOT NULL DEFAULT 0,
+    uploader_name VARCHAR(50) NOT NULL,
+    create_time DATETIME DEFAULT CURRENT_TIMESTAMP
 );
 
 CREATE TABLE IF NOT EXISTS ops_ticket_comment (
@@ -120,5 +148,39 @@ CREATE TABLE IF NOT EXISTS sys_audit_log (
     status TINYINT NOT NULL DEFAULT 1 COMMENT '1=success, 0=fail',
     error_msg VARCHAR(500),
     cost_ms BIGINT DEFAULT 0,
+    create_time DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS sys_dept (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    parent_id BIGINT NOT NULL DEFAULT 0,
+    dept_name VARCHAR(60) NOT NULL,
+    leader VARCHAR(50),
+    phone VARCHAR(20),
+    sort_order INT NOT NULL DEFAULT 0,
+    status TINYINT NOT NULL DEFAULT 1,
+    deleted TINYINT NOT NULL DEFAULT 0,
+    create_time DATETIME DEFAULT CURRENT_TIMESTAMP,
+    update_time DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS sys_dict_type (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    dict_name VARCHAR(80) NOT NULL,
+    dict_type VARCHAR(80) NOT NULL UNIQUE,
+    status TINYINT NOT NULL DEFAULT 1,
+    remark VARCHAR(200),
+    create_time DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS sys_dict_data (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    dict_type VARCHAR(80) NOT NULL,
+    dict_label VARCHAR(80) NOT NULL,
+    dict_value VARCHAR(80) NOT NULL,
+    tag_type VARCHAR(20) DEFAULT 'info',
+    sort_order INT NOT NULL DEFAULT 0,
+    status TINYINT NOT NULL DEFAULT 1,
+    remark VARCHAR(200),
     create_time DATETIME DEFAULT CURRENT_TIMESTAMP
 );

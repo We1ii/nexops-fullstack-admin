@@ -3,15 +3,18 @@ package com.nexops.config;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.nexops.entity.*;
 import com.nexops.mapper.*;
+import com.nexops.task.SlaMonitorTask;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.CommandLineRunner;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.List;
 
 @Slf4j
 @Component
@@ -20,19 +23,160 @@ public class DataInitializer implements CommandLineRunner {
 
     private final SysUserMapper userMapper;
     private final SysUserRoleMapper userRoleMapper;
+    private final SysDeptMapper deptMapper;
+    private final SysDictTypeMapper dictTypeMapper;
+    private final SysDictDataMapper dictDataMapper;
     private final OpsAssetMapper assetMapper;
+    private final OpsAssetLogMapper assetLogMapper;
     private final OpsTicketMapper ticketMapper;
     private final OpsTicketCommentMapper commentMapper;
     private final SysAuditLogMapper auditLogMapper;
     private final PasswordEncoder passwordEncoder;
+    private final JdbcTemplate jdbcTemplate;
+    private final SlaMonitorTask slaMonitorTask;
 
     @Override
     public void run(String... args) {
+        ensureV12Columns();
+        seedDepts();
+        seedDicts();
         seedUsers();
         seedAssets();
+        seedAssetLogs();
         seedTickets();
         seedAuditLogs();
+        slaMonitorTask.scanOverdueTickets();
         log.info("NexOps initial demo data check complete.");
+    }
+
+    private void ensureV12Columns() {
+        try {
+            jdbcTemplate.execute("ALTER TABLE ops_asset ADD COLUMN version INT NOT NULL DEFAULT 0");
+            log.info("Added ops_asset.version column for optimistic locking.");
+        } catch (Exception ignored) {
+        }
+        try {
+            jdbcTemplate.execute("ALTER TABLE ops_ticket ADD COLUMN overdue TINYINT NOT NULL DEFAULT 0");
+            log.info("Added ops_ticket.overdue column for SLA monitoring.");
+        } catch (Exception ignored) {
+        }
+    }
+
+    private void seedAssetLogs() {
+        if (assetLogMapper.selectCount(null) > 0) {
+            return;
+        }
+        List<OpsAsset> assets = assetMapper.selectList(null);
+        for (OpsAsset a : assets) {
+            OpsAssetLog log1 = new OpsAssetLog();
+            log1.setAssetId(a.getId());
+            log1.setAssetCode(a.getAssetCode());
+            log1.setActionType("PURCHASE");
+            log1.setToStatus("IDLE");
+            log1.setOperatorName("陈明远");
+            log1.setRemark("采购入库登记");
+            log1.setCreateTime(LocalDateTime.now().minusDays(10));
+            assetLogMapper.insert(log1);
+
+            if ("IN_USE".equals(a.getStatus())) {
+                OpsAssetLog log2 = new OpsAssetLog();
+                log2.setAssetId(a.getId());
+                log2.setAssetCode(a.getAssetCode());
+                log2.setActionType("ASSIGN");
+                log2.setFromStatus("IDLE");
+                log2.setToStatus("IN_USE");
+                log2.setToOwner(a.getOwnerName());
+                log2.setOperatorName("林致远");
+                log2.setRemark("分配领用出库");
+                log2.setCreateTime(LocalDateTime.now().minusDays(5));
+                assetLogMapper.insert(log2);
+            }
+        }
+    }
+
+    private void seedDepts() {
+        if (deptMapper.selectCount(null) > 0) {
+            return;
+        }
+        SysDept root = insertDept(0L, "NexOps 科技集团", "陈明远", "13800138000", 1);
+        insertDept(root.getId(), "平台架构部", "陈明远", "13800138000", 1);
+        insertDept(root.getId(), "基础运维部", "林致远", "13800138001", 2);
+        SysDept rd = insertDept(root.getId(), "产品研发部", "苏婉清", "13800138002", 3);
+        insertDept(rd.getId(), "Java 后端研发组", "周子昂", "13800138003", 1);
+        insertDept(rd.getId(), "前端与体验组", "苏婉清", "13800138002", 2);
+    }
+
+    private SysDept insertDept(Long parentId, String name, String leader, String phone, int sort) {
+        SysDept d = new SysDept();
+        d.setParentId(parentId);
+        d.setDeptName(name);
+        d.setLeader(leader);
+        d.setPhone(phone);
+        d.setSortOrder(sort);
+        d.setStatus(1);
+        d.setCreateTime(LocalDateTime.now().minusDays(20));
+        d.setUpdateTime(LocalDateTime.now().minusDays(20));
+        deptMapper.insert(d);
+        return d;
+    }
+
+    private void seedDicts() {
+        if (dictTypeMapper.selectCount(null) > 0) {
+            return;
+        }
+        insertDictType("asset_category", "IT 资产分类", "资产台账设备分类");
+        insertDictData("asset_category", "服务器", "SERVER", "primary", 1);
+        insertDictData("asset_category", "笔记本", "LAPTOP", "success", 2);
+        insertDictData("asset_category", "网络设备", "NETWORK", "warning", 3);
+        insertDictData("asset_category", "显示器", "MONITOR", "info", 4);
+        insertDictData("asset_category", "软件许可", "LICENSE", "primary", 5);
+
+        insertDictType("asset_status", "资产状态", "资产全生命周期状态");
+        insertDictData("asset_status", "闲置", "IDLE", "info", 1);
+        insertDictData("asset_status", "使用中", "IN_USE", "success", 2);
+        insertDictData("asset_status", "维修中", "MAINTENANCE", "warning", 3);
+        insertDictData("asset_status", "已报废", "SCRAPPED", "danger", 4);
+
+        insertDictType("ticket_category", "工单类型", "运维工单分类");
+        insertDictData("ticket_category", "故障报修", "INCIDENT", "danger", 1);
+        insertDictData("ticket_category", "变更发布", "CHANGE", "primary", 2);
+        insertDictData("ticket_category", "资产申领", "ASSET_REQUEST", "success", 3);
+        insertDictData("ticket_category", "权限申请", "ACCESS", "warning", 4);
+
+        insertDictType("ticket_priority", "工单优先级", "对应默认 SLA 时限");
+        insertDictData("ticket_priority", "紧急", "URGENT", "danger", 1);
+        insertDictData("ticket_priority", "高", "HIGH", "warning", 2);
+        insertDictData("ticket_priority", "中", "MEDIUM", "primary", 3);
+        insertDictData("ticket_priority", "低", "LOW", "info", 4);
+
+        insertDictType("ticket_status", "工单状态", "工单状态机节点");
+        insertDictData("ticket_status", "待接单", "OPEN", "warning", 1);
+        insertDictData("ticket_status", "处理中", "IN_PROGRESS", "primary", 2);
+        insertDictData("ticket_status", "待验收", "RESOLVED", "success", 3);
+        insertDictData("ticket_status", "已关闭", "CLOSED", "info", 4);
+        insertDictData("ticket_status", "已驳回", "REJECTED", "danger", 5);
+    }
+
+    private void insertDictType(String type, String name, String remark) {
+        SysDictType t = new SysDictType();
+        t.setDictType(type);
+        t.setDictName(name);
+        t.setStatus(1);
+        t.setRemark(remark);
+        t.setCreateTime(LocalDateTime.now().minusDays(20));
+        dictTypeMapper.insert(t);
+    }
+
+    private void insertDictData(String type, String label, String value, String tagType, int sort) {
+        SysDictData d = new SysDictData();
+        d.setDictType(type);
+        d.setDictLabel(label);
+        d.setDictValue(value);
+        d.setTagType(tagType);
+        d.setSortOrder(sort);
+        d.setStatus(1);
+        d.setCreateTime(LocalDateTime.now().minusDays(20));
+        dictDataMapper.insert(d);
     }
 
     private void seedUsers() {

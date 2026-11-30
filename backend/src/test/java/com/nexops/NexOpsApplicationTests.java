@@ -83,4 +83,82 @@ class NexOpsApplicationTests {
                         .header("Authorization", "Bearer " + token))
                 .andExpect(status().isForbidden());
     }
+
+    @Test
+    void deptTreeDictAndProfileEndpointsWork() throws Exception {
+        MvcResult loginRes = mockMvc.perform(post("/api/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"username\":\"admin\",\"password\":\"admin123\"}"))
+                .andExpect(status().isOk())
+                .andReturn();
+        String token = objectMapper.readTree(loginRes.getResponse().getContentAsString())
+                .path("data").path("token").asText();
+
+        mockMvc.perform(get("/api/system/depts/tree")
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[0].deptName").isNotEmpty());
+
+        mockMvc.perform(get("/api/system/dicts/data/asset_category")
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[0].dictValue").value("SERVER"));
+
+        mockMvc.perform(put("/api/auth/profile")
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"nickname\":\"陈明远\",\"email\":\"admin@nexops.io\",\"phone\":\"13800138000\",\"department\":\"平台架构部\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.nickname").value("陈明远"));
+    }
+
+    @Test
+    void v12AssetLifecycleAndTicketAssetCrossTransactionSync() throws Exception {
+        MvcResult loginRes = mockMvc.perform(post("/api/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"username\":\"admin\",\"password\":\"admin123\"}"))
+                .andExpect(status().isOk())
+                .andReturn();
+        String token = objectMapper.readTree(loginRes.getResponse().getContentAsString())
+                .path("data").path("token").asText();
+
+        // 1. Create an IDLE asset
+        MvcResult assetRes = mockMvc.perform(post("/api/assets")
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"assetCode\":\"LAP-TEST-901\",\"assetName\":\"测试领用笔记本\",\"category\":\"LAPTOP\",\"status\":\"IDLE\"}"))
+                .andExpect(status().isOk())
+                .andReturn();
+        long assetId = objectMapper.readTree(assetRes.getResponse().getContentAsString())
+                .path("data").path("id").asLong();
+
+        // 2. Create ASSET_REQUEST ticket linked to that IDLE asset
+        MvcResult ticketRes = mockMvc.perform(post("/api/tickets")
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"title\":\"申领测试笔记本\",\"description\":\"测试跨表自动出库\",\"category\":\"ASSET_REQUEST\",\"priority\":\"MEDIUM\",\"assetId\":" + assetId + "}"))
+                .andExpect(status().isOk())
+                .andReturn();
+        long ticketId = objectMapper.readTree(ticketRes.getResponse().getContentAsString())
+                .path("data").path("id").asLong();
+
+        // 3. Transition ticket OPEN -> IN_PROGRESS -> RESOLVED (should auto-checkout asset to IN_USE!)
+        mockMvc.perform(post("/api/tickets/" + ticketId + "/transition")
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"targetStatus\":\"IN_PROGRESS\"}"))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(post("/api/tickets/" + ticketId + "/transition")
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"targetStatus\":\"RESOLVED\",\"resolution\":\"批准领用\"}"))
+                .andExpect(status().isOk());
+
+        // 4. Verify asset logs now contain TICKET_ASSIGN
+        mockMvc.perform(get("/api/assets/" + assetId + "/logs")
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[0].actionType").value("TICKET_ASSIGN"));
+    }
 }

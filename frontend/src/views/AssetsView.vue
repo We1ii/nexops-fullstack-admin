@@ -3,7 +3,11 @@
     <div class="card-panel">
       <div class="toolbar">
         <div class="toolbar-left">
-          <el-input v-model="query.keyword" placeholder="搜索编号 / 名称 / 型号 / 负责人" clearable style="width: 240px" @keyup.enter="loadList" />
+          <el-radio-group v-model="query.scope" @change="loadList">
+            <el-radio-button value="">全部资产</el-radio-button>
+            <el-radio-button value="mine">我名下的</el-radio-button>
+          </el-radio-group>
+          <el-input v-model="query.keyword" placeholder="搜索编号 / 名称 / 型号 / 负责人" clearable style="width: 220px" @keyup.enter="loadList" />
           <el-select v-model="query.category" placeholder="资产分类" clearable style="width: 130px" @change="loadList">
             <el-option label="服务器" value="SERVER" />
             <el-option label="笔记本" value="LAPTOP" />
@@ -42,8 +46,9 @@
           <template #default="{ row }">{{ row.ownerName || '-' }}</template>
         </el-table-column>
         <el-table-column prop="purchasePrice" label="采购价(¥)" width="110" />
-        <el-table-column label="操作" width="130" fixed="right">
+        <el-table-column label="操作" width="185" fixed="right">
           <template #default="{ row }">
+            <el-button link type="primary" @click="openLifecycle(row)">流转/履历</el-button>
             <el-button v-perm="'asset:edit'" link type="primary" @click="openForm(row)">编辑</el-button>
             <el-popconfirm title="确认删除该资产记录？" @confirm="handleDelete(row.id)">
               <template #reference>
@@ -148,6 +153,64 @@
         <el-button type="primary" :loading="saving" @click="handleSave">保存</el-button>
       </template>
     </el-dialog>
+
+    <!-- Asset Lifecycle & History Drawer -->
+    <el-drawer v-model="lifecycleVisible" title="资产全生命周期流转与履历" size="540px">
+      <template v-if="activeAsset">
+        <el-descriptions :column="2" border size="small">
+          <el-descriptions-item label="资产编号">{{ activeAsset.assetCode }}</el-descriptions-item>
+          <el-descriptions-item label="当前状态">
+            <el-tag :type="statusTag(activeAsset.status)" size="small">{{ statusMap[activeAsset.status] || activeAsset.status }}</el-tag>
+          </el-descriptions-item>
+          <el-descriptions-item label="资产名称" :span="2">{{ activeAsset.assetName }}</el-descriptions-item>
+          <el-descriptions-item label="当前领用人">{{ activeAsset.ownerName || '未领用' }}</el-descriptions-item>
+          <el-descriptions-item label="存放位置">{{ activeAsset.location || '-' }}</el-descriptions-item>
+        </el-descriptions>
+
+        <div v-if="authStore.hasPerm('asset:edit') && activeAsset.status !== 'SCRAPPED'" class="lifecycle-box">
+          <div class="section-title">资产流转操作（含乐观锁防并发）</div>
+          <el-form :model="actionForm" label-width="76px" size="small">
+            <el-form-item v-if="activeAsset.status === 'IDLE'" label="领用人">
+              <el-select v-model="actionForm.targetOwnerId" placeholder="选择领用员工" style="width: 100%">
+                <el-option v-for="u in userOptions" :key="u.id" :label="`${u.nickname} (${u.department || ''})`" :value="u.id" />
+              </el-select>
+            </el-form-item>
+            <el-form-item label="新位置">
+              <el-input v-model="actionForm.targetLocation" placeholder="可选更新存放位置" />
+            </el-form-item>
+            <el-form-item label="流转备注">
+              <el-input v-model="actionForm.remark" placeholder="填写领用/归还/维修原因" />
+            </el-form-item>
+          </el-form>
+          <div class="action-btns">
+            <el-button v-if="activeAsset.status === 'IDLE'" type="primary" size="small" @click="doAssetAction('ASSIGN')">领用出库</el-button>
+            <el-button v-if="activeAsset.status === 'IN_USE'" type="success" size="small" @click="doAssetAction('RETURN')">归还入库</el-button>
+            <el-button v-if="activeAsset.status !== 'MAINTENANCE'" type="warning" size="small" @click="doAssetAction('REPAIR')">登记送修</el-button>
+            <el-button v-if="activeAsset.status === 'MAINTENANCE'" type="success" size="small" @click="doAssetAction('FINISH_REPAIR')">维修完成</el-button>
+            <el-popconfirm title="报废后资产不可再流转，确认？" @confirm="doAssetAction('SCRAP')">
+              <template #reference>
+                <el-button type="danger" size="small" plain>报废处置</el-button>
+              </template>
+            </el-popconfirm>
+          </div>
+        </div>
+
+        <div class="lifecycle-box">
+          <div class="section-title">流转履历时间线</div>
+          <el-timeline>
+            <el-timeline-item v-for="log in assetLogs" :key="log.id" :timestamp="log.createTime" type="primary">
+              <div style="font-size: 13px">
+                <el-tag size="small" effect="plain" style="margin-right: 6px">{{ actionLabel(log.actionType) }}</el-tag>
+                <el-tag v-if="log.ticketNo" size="small" type="success" style="margin-right: 6px">工单 {{ log.ticketNo }}</el-tag>
+                <strong>{{ log.operatorName }}</strong>
+                <span v-if="log.toOwner"> → 分配给 {{ log.toOwner }}</span>
+              </div>
+              <div v-if="log.remark" style="font-size: 12px; color: #64748b; margin-top: 4px">{{ log.remark }}</div>
+            </el-timeline-item>
+          </el-timeline>
+        </div>
+      </template>
+    </el-drawer>
   </div>
 </template>
 
@@ -155,14 +218,20 @@
 import { onMounted, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { assetApi, userApi } from '@/api'
+import { useAuthStore } from '@/stores/auth'
 
+const authStore = useAuthStore()
 const loading = ref(false)
 const saving = ref(false)
 const rows = ref<any[]>([])
 const total = ref(0)
 const userOptions = ref<any[]>([])
+const lifecycleVisible = ref(false)
+const activeAsset = ref<any>(null)
+const assetLogs = ref<any[]>([])
+const actionForm = reactive({ targetOwnerId: undefined as number | undefined, targetLocation: '', remark: '' })
 
-const query = reactive({ current: 1, size: 10, keyword: '', category: '', status: '' })
+const query = reactive({ current: 1, size: 10, keyword: '', category: '', status: '', scope: '' })
 const dialogVisible = ref(false)
 const editId = ref<number | null>(null)
 
@@ -261,4 +330,60 @@ onMounted(async () => {
   loadList()
   userOptions.value = await userApi.options()
 })
+
+const actionMap: Record<string, string> = {
+  PURCHASE: '入库登记',
+  ASSIGN: '领用出库',
+  TICKET_ASSIGN: '工单自动出库',
+  RETURN: '归还入库',
+  REPAIR: '登记送修',
+  FINISH_REPAIR: '维修完成',
+  SCRAP: '报废处置'
+}
+const actionLabel = (t: string) => actionMap[t] || t
+
+async function openLifecycle(row: any) {
+  activeAsset.value = row
+  Object.assign(actionForm, { targetOwnerId: undefined, targetLocation: row.location || '', remark: '' })
+  assetLogs.value = await assetApi.logs(row.id)
+  lifecycleVisible.value = true
+}
+
+async function doAssetAction(actionType: string) {
+  if (!activeAsset.value) return
+  if (actionType === 'ASSIGN' && !actionForm.targetOwnerId) {
+    ElMessage.warning('请选择领用人')
+    return
+  }
+  const updated = await assetApi.action(activeAsset.value.id, {
+    actionType,
+    targetOwnerId: actionForm.targetOwnerId,
+    targetLocation: actionForm.targetLocation,
+    remark: actionForm.remark
+  })
+  ElMessage.success(`操作成功：${actionLabel(actionType)}`)
+  activeAsset.value = updated
+  actionForm.remark = ''
+  assetLogs.value = await assetApi.logs(activeAsset.value.id)
+  loadList()
+}
 </script>
+
+<style scoped>
+.lifecycle-box {
+  margin-top: 18px;
+  padding-top: 14px;
+  border-top: 1px solid #eef2f7;
+}
+.section-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: #0f172a;
+  margin-bottom: 12px;
+}
+.action-btns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+</style>

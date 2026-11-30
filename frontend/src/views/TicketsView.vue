@@ -3,7 +3,12 @@
     <div class="card-panel">
       <div class="toolbar">
         <div class="toolbar-left">
-          <el-input v-model="query.keyword" placeholder="搜索工单号 / 标题 / 申请人" clearable style="width: 240px" @keyup.enter="loadList" />
+          <el-radio-group v-model="query.scope" @change="loadList">
+            <el-radio-button value="">全部工单</el-radio-button>
+            <el-radio-button value="mine">我提交的</el-radio-button>
+            <el-radio-button value="assigned">指派给我的</el-radio-button>
+          </el-radio-group>
+          <el-input v-model="query.keyword" placeholder="搜索工单号 / 标题 / 申请人" clearable style="width: 220px" @keyup.enter="loadList" />
           <el-select v-model="query.status" placeholder="状态" clearable style="width: 130px" @change="loadList">
             <el-option label="待接单" value="OPEN" />
             <el-option label="处理中" value="IN_PROGRESS" />
@@ -26,7 +31,14 @@
 
       <el-table :data="rows" v-loading="loading" stripe>
         <el-table-column prop="ticketNo" label="工单编号" width="155" />
-        <el-table-column prop="title" label="工单标题" min-width="200" show-overflow-tooltip />
+        <el-table-column prop="title" label="工单标题" min-width="220" show-overflow-tooltip>
+          <template #default="{ row }">
+            <el-tag v-if="row.overdue === 1 && row.status !== 'CLOSED' && row.status !== 'REJECTED'" type="danger" effect="dark" size="small" style="margin-right: 6px">
+              SLA 超时
+            </el-tag>
+            <span>{{ row.title }}</span>
+          </template>
+        </el-table-column>
         <el-table-column prop="category" label="类型" width="110">
           <template #default="{ row }">{{ categoryLabel(row.category) }}</template>
         </el-table-column>
@@ -118,7 +130,10 @@
           <el-descriptions-item label="申请人">{{ currentDetail.ticket.requesterName }}</el-descriptions-item>
           <el-descriptions-item label="处理人">{{ currentDetail.ticket.assigneeName || '未指派' }}</el-descriptions-item>
           <el-descriptions-item label="关联资产">{{ currentDetail.ticket.assetCode || '无' }}</el-descriptions-item>
-          <el-descriptions-item label="SLA 时限">{{ currentDetail.ticket.slaHours }} 小时</el-descriptions-item>
+          <el-descriptions-item label="SLA 时限">
+            {{ currentDetail.ticket.slaHours }} 小时
+            <el-tag v-if="currentDetail.ticket.overdue === 1" type="danger" size="small" style="margin-left: 6px">已超时</el-tag>
+          </el-descriptions-item>
           <el-descriptions-item label="工单标题" :span="2">{{ currentDetail.ticket.title }}</el-descriptions-item>
           <el-descriptions-item label="详细描述" :span="2">{{ currentDetail.ticket.description }}</el-descriptions-item>
           <el-descriptions-item v-if="currentDetail.ticket.resolution" label="处理方案" :span="2">
@@ -153,6 +168,26 @@
               流转至：{{ statusLabel(nextStatus) }}
             </el-button>
           </div>
+        </div>
+
+        <!-- Attachments -->
+        <div class="timeline-box">
+          <div class="section-header-flex">
+            <span class="section-title" style="margin-bottom: 0">工单附件与截图</span>
+            <el-upload :show-file-list="false" :http-request="handleUploadAttachment">
+              <el-button size="small" type="primary" plain icon="Upload">上传附件</el-button>
+            </el-upload>
+          </div>
+          <div v-if="currentDetail.attachments && currentDetail.attachments.length > 0" class="attachment-list">
+            <div v-for="att in currentDetail.attachments" :key="att.id" class="attachment-item">
+              <div class="att-info">
+                <span class="att-name">{{ att.fileName }}</span>
+                <span class="att-meta">{{ (att.fileSize / 1024).toFixed(1) }} KB · {{ att.uploaderName }}</span>
+              </div>
+              <el-button link type="primary" size="small" @click="downloadAtt(att)">下载</el-button>
+            </div>
+          </div>
+          <div v-else class="empty-tip">暂无附件，可上传报错截图或日志文件（支持 png/jpg/pdf/txt/log/zip，最大 10MB）</div>
         </div>
 
         <!-- Timeline -->
@@ -193,7 +228,7 @@ const total = ref(0)
 const userOptions = ref<any[]>([])
 const assetOptions = ref<any[]>([])
 
-const query = reactive({ current: 1, size: 10, keyword: '', status: '', priority: '' })
+const query = reactive({ current: 1, size: 10, keyword: '', status: '', priority: '', scope: '' })
 
 const createVisible = ref(false)
 const createForm = reactive({
@@ -304,6 +339,23 @@ async function submitComment() {
   await openDetail(currentDetail.value.ticket.id)
 }
 
+async function handleUploadAttachment(options: any) {
+  if (!currentDetail.value) return
+  await ticketApi.uploadAttachment(currentDetail.value.ticket.id, options.file)
+  ElMessage.success('附件上传成功')
+  await openDetail(currentDetail.value.ticket.id)
+}
+
+async function downloadAtt(att: any) {
+  const blob = await ticketApi.downloadAttachment(att.id)
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = att.fileName
+  a.click()
+  URL.revokeObjectURL(url)
+}
+
 onMounted(() => {
   loadList()
   loadOptions()
@@ -331,5 +383,43 @@ onMounted(() => {
   display: flex;
   gap: 8px;
   margin-top: 12px;
+}
+.section-header-flex {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 10px;
+}
+.attachment-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.attachment-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 8px 12px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+}
+.att-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.att-name {
+  font-size: 13px;
+  font-weight: 500;
+  color: #0f172a;
+}
+.att-meta {
+  font-size: 11px;
+  color: #64748b;
+}
+.empty-tip {
+  font-size: 12px;
+  color: #94a3b8;
 }
 </style>

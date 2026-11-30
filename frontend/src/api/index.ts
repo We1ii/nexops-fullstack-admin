@@ -18,6 +18,7 @@ export interface UserProfile {
   nickname: string
   department?: string
   email?: string
+  phone?: string
   roles: string[]
   permissions: string[]
   menus: MenuItem[]
@@ -33,7 +34,30 @@ export interface PageResult<T> {
 export const authApi = {
   login: (data: { username: string; password: string }) =>
     request.post<any, { token: string; user: UserProfile }>('/auth/login', data),
-  me: () => request.get<any, UserProfile>('/auth/me')
+  me: () => request.get<any, UserProfile>('/auth/me'),
+  updateProfile: (data: { nickname: string; email?: string; phone?: string; department?: string }) =>
+    request.put<any, UserProfile>('/auth/profile', data),
+  changePassword: (data: { oldPassword: string; newPassword: string }) =>
+    request.put('/auth/password', data)
+}
+
+export const deptApi = {
+  tree: (keyword?: string) => request.get<any, any[]>('/system/depts/tree', { params: { keyword } }),
+  create: (data: any) => request.post('/system/depts', data),
+  update: (id: number, data: any) => request.put(`/system/depts/${id}`, data),
+  delete: (id: number) => request.delete(`/system/depts/${id}`)
+}
+
+export const dictApi = {
+  listTypes: (keyword?: string) => request.get<any, any[]>('/system/dicts/types', { params: { keyword } }),
+  createType: (data: any) => request.post('/system/dicts/types', data),
+  updateType: (id: number, data: any) => request.put(`/system/dicts/types/${id}`, data),
+  deleteType: (id: number) => request.delete(`/system/dicts/types/${id}`),
+  listData: (dictType: string, includeDisabled = false) =>
+    request.get<any, any[]>(`/system/dicts/data/${dictType}`, { params: { includeDisabled } }),
+  createData: (data: any) => request.post('/system/dicts/data', data),
+  updateData: (id: number, data: any) => request.put(`/system/dicts/data/${id}`, data),
+  deleteData: (id: number) => request.delete(`/system/dicts/data/${id}`)
 }
 
 export const dashboardApi = {
@@ -47,6 +71,8 @@ export const assetApi = {
   create: (data: any) => request.post('/assets', data),
   update: (id: number, data: any) => request.put(`/assets/${id}`, data),
   delete: (id: number) => request.delete(`/assets/${id}`),
+  logs: (id: number) => request.get<any, any[]>(`/assets/${id}/logs`),
+  action: (id: number, data: any) => request.post(`/assets/${id}/action`, data),
   exportCsv: (params: Record<string, any>) =>
     request.get<any, Blob>('/assets/export', { params, responseType: 'blob' })
 }
@@ -58,7 +84,16 @@ export const ticketApi = {
   create: (data: any) => request.post('/tickets', data),
   transition: (id: number, data: any) => request.post(`/tickets/${id}/transition`, data),
   addComment: (id: number, content: string) =>
-    request.post(`/tickets/${id}/comments`, { content })
+    request.post(`/tickets/${id}/comments`, { content }),
+  uploadAttachment: (id: number, file: File) => {
+    const fd = new FormData()
+    fd.append('file', file)
+    return request.post(`/tickets/${id}/attachments`, fd, {
+      headers: { 'Content-Type': 'multipart/form-data' }
+    })
+  },
+  downloadAttachment: (attachmentId: number) =>
+    request.get<any, Blob>(`/tickets/attachments/${attachmentId}/download`, { responseType: 'blob' })
 }
 
 export const userApi = {

@@ -10,10 +10,14 @@ import com.nexops.dto.TicketCommentRequest;
 import com.nexops.dto.TicketCreateRequest;
 import com.nexops.dto.TicketTransitionRequest;
 import com.nexops.entity.OpsAsset;
+import com.nexops.entity.OpsAssetLog;
 import com.nexops.entity.OpsTicket;
+import com.nexops.entity.OpsTicketAttachment;
 import com.nexops.entity.OpsTicketComment;
 import com.nexops.entity.SysUser;
+import com.nexops.mapper.OpsAssetLogMapper;
 import com.nexops.mapper.OpsAssetMapper;
+import com.nexops.mapper.OpsTicketAttachmentMapper;
 import com.nexops.mapper.OpsTicketCommentMapper;
 import com.nexops.mapper.OpsTicketMapper;
 import com.nexops.mapper.SysUserMapper;
@@ -22,12 +26,24 @@ import com.nexops.security.SecurityUtils;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
+import org.springframework.core.io.FileSystemResource;
+import org.springframework.core.io.Resource;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
 
 import javax.validation.Valid;
+import java.io.IOException;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
@@ -39,6 +55,9 @@ import java.util.*;
 public class OpsTicketController {
 
     private static final Map<String, Set<String>> ALLOWED_TRANSITIONS = new HashMap<>();
+    private static final Set<String> ALLOWED_EXT = new HashSet<>(Arrays.asList(
+            "png", "jpg", "jpeg", "gif", "webp", "pdf", "txt", "log", "zip", "xlsx", "docx", "csv"));
+    private static final Path UPLOAD_DIR = Paths.get("uploads", "tickets").toAbsolutePath().normalize();
 
     static {
         ALLOWED_TRANSITIONS.put("OPEN", new HashSet<>(Arrays.asList("IN_PROGRESS", "REJECTED")));
@@ -50,10 +69,12 @@ public class OpsTicketController {
 
     private final OpsTicketMapper ticketMapper;
     private final OpsTicketCommentMapper commentMapper;
+    private final OpsTicketAttachmentMapper attachmentMapper;
     private final OpsAssetMapper assetMapper;
+    private final OpsAssetLogMapper assetLogMapper;
     private final SysUserMapper userMapper;
 
-    @Operation(summary = "分页查询工单列表")
+    @Operation(summary = "分页查询工单列表（支持 scope=mine|assigned）")
     @PreAuthorize("hasAuthority('ticket:list')")
     @GetMapping
     public Result<PageResult<OpsTicket>> page(
@@ -62,7 +83,8 @@ public class OpsTicketController {
             @RequestParam(required = false) String keyword,
             @RequestParam(required = false) String status,
             @RequestParam(required = false) String priority,
-            @RequestParam(required = false) String category) {
+            @RequestParam(required = false) String category,
+            @RequestParam(required = false) String scope) {
 
         LambdaQueryWrapper<OpsTicket> qw = new LambdaQueryWrapper<>();
         if (StringUtils.hasText(keyword)) {
@@ -79,6 +101,11 @@ public class OpsTicketController {
         }
         if (StringUtils.hasText(category)) {
             qw.eq(OpsTicket::getCategory, category);
+        }
+        if ("mine".equals(scope)) {
+            qw.eq(OpsTicket::getRequesterId, SecurityUtils.getCurrentUser().getUserId());
+        } else if ("assigned".equals(scope)) {
+            qw.eq(OpsTicket::getAssigneeId, SecurityUtils.getCurrentUser().getUserId());
         }
         qw.orderByDesc(OpsTicket::getId);
 
@@ -98,10 +125,15 @@ public class OpsTicketController {
                 new LambdaQueryWrapper<OpsTicketComment>()
                         .eq(OpsTicketComment::getTicketId, id)
                         .orderByAsc(OpsTicketComment::getId));
+        List<OpsTicketAttachment> attachments = attachmentMapper.selectList(
+                new LambdaQueryWrapper<OpsTicketAttachment>()
+                        .eq(OpsTicketAttachment::getTicketId, id)
+                        .orderByDesc(OpsTicketAttachment::getId));
 
         Map<String, Object> data = new HashMap<>();
         data.put("ticket", ticket);
         data.put("comments", comments);
+        data.put("attachments", attachments);
         data.put("nextStatuses", ALLOWED_TRANSITIONS.getOrDefault(ticket.getStatus(), Collections.emptySet()));
         return Result.ok(data);
     }
@@ -190,6 +222,46 @@ public class OpsTicketController {
         ticket.setUpdateTime(LocalDateTime.now());
         ticketMapper.updateById(ticket);
 
+        // Cross-table transaction sync: ASSET_REQUEST resolved/closed auto-assigns linked IDLE asset with optimistic lock
+        if ("ASSET_REQUEST".equals(ticket.getCategory())
+                && ("RESOLVED".equals(target) || "CLOSED".equals(target))
+                && ticket.getAssetId() != null) {
+            OpsAsset asset = assetMapper.selectById(ticket.getAssetId());
+            if (asset != null && "IDLE".equals(asset.getStatus())) {
+                String fromStatus = asset.getStatus();
+                String fromOwner = asset.getOwnerName();
+                SysUser requester = userMapper.selectById(ticket.getRequesterId());
+                asset.setStatus("IN_USE");
+                asset.setOwnerId(ticket.getRequesterId());
+                asset.setOwnerName(ticket.getRequesterName());
+                if (requester != null && StringUtils.hasText(requester.getDepartment())) {
+                    asset.setDepartment(requester.getDepartment());
+                }
+                asset.setUpdateTime(LocalDateTime.now());
+                int updated = assetMapper.updateById(asset);
+                if (updated == 0) {
+                    throw new BusinessException("关联资产已被并发领用，工单流转已回滚，请刷新后重试");
+                }
+
+                OpsAssetLog assetLog = new OpsAssetLog();
+                assetLog.setAssetId(asset.getId());
+                assetLog.setAssetCode(asset.getAssetCode());
+                assetLog.setActionType("TICKET_ASSIGN");
+                assetLog.setFromStatus(fromStatus);
+                assetLog.setToStatus("IN_USE");
+                assetLog.setFromOwner(fromOwner);
+                assetLog.setToOwner(ticket.getRequesterName());
+                assetLog.setOperatorName(operator.getUser().getNickname());
+                assetLog.setTicketNo(ticket.getTicketNo());
+                assetLog.setRemark("由资产申领工单自动触发出库");
+                assetLog.setCreateTime(LocalDateTime.now());
+                assetLogMapper.insert(assetLog);
+
+                addTimeline(id, operator, "STATUS_CHANGE",
+                        "已自动将关联资产 " + asset.getAssetCode() + " 出库并分配给 " + ticket.getRequesterName());
+            }
+        }
+
         String note = "状态由 " + currentStatus + " 变更为 " + target;
         if (StringUtils.hasText(req.getComment())) {
             note += "；备注：" + req.getComment();
@@ -212,6 +284,67 @@ public class OpsTicketController {
         LoginUser currentUser = SecurityUtils.getCurrentUser();
         OpsTicketComment c = addTimeline(id, currentUser, "COMMENT", req.getContent());
         return Result.ok(c);
+    }
+
+    @Operation(summary = "上传工单附件（截图/日志/文档，最大 10MB）")
+    @PreAuthorize("hasAuthority('ticket:list')")
+    @AuditLog(module = "工单中心", action = "上传工单附件")
+    @PostMapping("/{id}/attachments")
+    public Result<OpsTicketAttachment> uploadAttachment(@PathVariable Long id, @RequestParam("file") MultipartFile file) {
+        OpsTicket ticket = ticketMapper.selectById(id);
+        if (ticket == null) {
+            throw new BusinessException("工单不存在");
+        }
+        if (file == null || file.isEmpty()) {
+            throw new BusinessException("上传文件不能为空");
+        }
+        String original = StringUtils.cleanPath(Objects.requireNonNull(file.getOriginalFilename()));
+        String ext = original.contains(".") ? original.substring(original.lastIndexOf('.') + 1).toLowerCase() : "";
+        if (!ALLOWED_EXT.contains(ext)) {
+            throw new BusinessException("不支持的文件类型: ." + ext);
+        }
+
+        try {
+            Files.createDirectories(UPLOAD_DIR);
+            String storedName = UUID.randomUUID().toString().replace("-", "") + "." + ext;
+            Path target = UPLOAD_DIR.resolve(storedName).normalize();
+            file.transferTo(target.toFile());
+
+            OpsTicketAttachment att = new OpsTicketAttachment();
+            att.setTicketId(id);
+            att.setFileName(original);
+            att.setStoredName(storedName);
+            att.setContentType(file.getContentType());
+            att.setFileSize(file.getSize());
+            att.setUploaderName(SecurityUtils.getCurrentUser().getUser().getNickname());
+            att.setCreateTime(LocalDateTime.now());
+            attachmentMapper.insert(att);
+            return Result.ok(att);
+        } catch (IOException e) {
+            throw new BusinessException("文件保存失败: " + e.getMessage());
+        }
+    }
+
+    @Operation(summary = "下载工单附件")
+    @PreAuthorize("hasAuthority('ticket:list')")
+    @GetMapping("/attachments/{attachmentId}/download")
+    public ResponseEntity<Resource> downloadAttachment(@PathVariable Long attachmentId) throws IOException {
+        OpsTicketAttachment att = attachmentMapper.selectById(attachmentId);
+        if (att == null) {
+            throw new BusinessException("附件不存在");
+        }
+        Path filePath = UPLOAD_DIR.resolve(att.getStoredName()).normalize();
+        if (!Files.exists(filePath)) {
+            throw new BusinessException("附件文件已丢失");
+        }
+        String encoded = URLEncoder.encode(att.getFileName(), StandardCharsets.UTF_8.name()).replace("+", "%20");
+        MediaType mediaType = StringUtils.hasText(att.getContentType())
+                ? MediaType.parseMediaType(att.getContentType())
+                : MediaType.APPLICATION_OCTET_STREAM;
+        return ResponseEntity.ok()
+                .contentType(mediaType)
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename*=UTF-8''" + encoded)
+                .body(new FileSystemResource(filePath));
     }
 
     private OpsTicketComment addTimeline(Long ticketId, LoginUser user, String actionType, String content) {

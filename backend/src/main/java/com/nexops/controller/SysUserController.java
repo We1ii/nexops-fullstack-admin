@@ -45,6 +45,7 @@ public class SysUserController {
             @RequestParam(defaultValue = "1") long current,
             @RequestParam(defaultValue = "10") long size,
             @RequestParam(required = false) String keyword,
+            @RequestParam(required = false) String department,
             @RequestParam(required = false) Integer status) {
 
         LambdaQueryWrapper<SysUser> qw = new LambdaQueryWrapper<>();
@@ -52,6 +53,9 @@ public class SysUserController {
             qw.and(w -> w.like(SysUser::getUsername, keyword)
                     .or().like(SysUser::getNickname, keyword)
                     .or().like(SysUser::getDepartment, keyword));
+        }
+        if (StringUtils.hasText(department)) {
+            qw.eq(SysUser::getDepartment, department);
         }
         if (status != null) {
             qw.eq(SysUser::getStatus, status);

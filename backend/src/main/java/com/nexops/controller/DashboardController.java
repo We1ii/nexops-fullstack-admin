@@ -53,9 +53,15 @@ public class DashboardController {
         long completedTickets = tickets.stream()
                 .filter(t -> "RESOLVED".equals(t.getStatus()) || "CLOSED".equals(t.getStatus()))
                 .count();
+        long overdueTickets = tickets.stream()
+                .filter(t -> t.getOverdue() != null && t.getOverdue() == 1
+                        && !"CLOSED".equals(t.getStatus()) && !"REJECTED".equals(t.getStatus()))
+                .count();
 
         double resolveRate = tickets.isEmpty() ? 100.0
                 : Math.round((completedTickets * 1000.0) / tickets.size()) / 10.0;
+        double slaComplianceRate = tickets.isEmpty() ? 100.0
+                : Math.round(((tickets.size() - overdueTickets) * 1000.0) / tickets.size()) / 10.0;
 
         // Ticket status distribution
         Map<String, Long> ticketByStatus = tickets.stream()
@@ -89,7 +95,9 @@ public class DashboardController {
         kpi.put("totalTickets", tickets.size());
         kpi.put("openTickets", openTickets);
         kpi.put("urgentTickets", urgentTickets);
+        kpi.put("overdueTickets", overdueTickets);
         kpi.put("resolveRate", resolveRate);
+        kpi.put("slaComplianceRate", slaComplianceRate);
         kpi.put("totalUsers", totalUsers);
 
         Map<String, Object> data = new LinkedHashMap<>();

@@ -10,12 +10,12 @@
       <div class="kpi-card">
         <div class="kpi-label">待处理工单</div>
         <div class="kpi-value text-blue">{{ kpi.openTickets ?? 0 }}</div>
-        <div class="kpi-sub">紧急未闭环 {{ kpi.urgentTickets ?? 0 }} 单</div>
+        <div class="kpi-sub">紧急 {{ kpi.urgentTickets ?? 0 }} 单 · SLA 超时 <span style="color: #dc2626; font-weight: 600">{{ kpi.overdueTickets ?? 0 }}</span> 单</div>
       </div>
       <div class="kpi-card">
-        <div class="kpi-label">工单解决率</div>
-        <div class="kpi-value text-green">{{ kpi.resolveRate ?? 0 }}%</div>
-        <div class="kpi-sub">累计工单 {{ kpi.totalTickets ?? 0 }} 单</div>
+        <div class="kpi-label">SLA 达标率 / 解决率</div>
+        <div class="kpi-value text-green">{{ kpi.slaComplianceRate ?? 100 }}%</div>
+        <div class="kpi-sub">工单解决率 {{ kpi.resolveRate ?? 0 }}%（共 {{ kpi.totalTickets ?? 0 }} 单）</div>
       </div>
       <div class="kpi-card">
         <div class="kpi-label">平台活跃账号</div>

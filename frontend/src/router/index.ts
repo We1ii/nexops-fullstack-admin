@@ -49,6 +49,24 @@ const routes: RouteRecordRaw[] = [
         name: 'SystemAudit',
         component: () => import('@/views/AuditLogsView.vue'),
         meta: { title: '审计日志', perm: 'sys:audit:list' }
+      },
+      {
+        path: '/system/depts',
+        name: 'SystemDepts',
+        component: () => import('@/views/SystemDeptsView.vue'),
+        meta: { title: '部门架构', perm: 'sys:dept:list' }
+      },
+      {
+        path: '/system/dicts',
+        name: 'SystemDicts',
+        component: () => import('@/views/SystemDictsView.vue'),
+        meta: { title: '数据字典', perm: 'sys:dict:list' }
+      },
+      {
+        path: '/profile',
+        name: 'Profile',
+        component: () => import('@/views/ProfileView.vue'),
+        meta: { title: '个人中心' }
       }
     ]
   },

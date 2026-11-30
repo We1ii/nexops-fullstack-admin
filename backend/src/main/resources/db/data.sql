@@ -66,6 +66,22 @@ INSERT INTO sys_menu (id, parent_id, menu_name, menu_type, path, component, perm
 SELECT 13, 8, '审计日志', 'MENU', '/system/audit', 'system/audit/index', 'sys:audit:list', 'Document', 3
 WHERE NOT EXISTS (SELECT 1 FROM sys_menu WHERE id = 13);
 
+INSERT INTO sys_menu (id, parent_id, menu_name, menu_type, path, component, perm_code, icon, sort_order)
+SELECT 14, 8, '部门架构', 'MENU', '/system/depts', 'system/depts/index', 'sys:dept:list', 'OfficeBuilding', 4
+WHERE NOT EXISTS (SELECT 1 FROM sys_menu WHERE id = 14);
+
+INSERT INTO sys_menu (id, parent_id, menu_name, menu_type, path, component, perm_code, icon, sort_order)
+SELECT 15, 14, '编辑部门', 'BUTTON', NULL, NULL, 'sys:dept:edit', NULL, 1
+WHERE NOT EXISTS (SELECT 1 FROM sys_menu WHERE id = 15);
+
+INSERT INTO sys_menu (id, parent_id, menu_name, menu_type, path, component, perm_code, icon, sort_order)
+SELECT 16, 8, '数据字典', 'MENU', '/system/dicts', 'system/dicts/index', 'sys:dict:list', 'Collection', 5
+WHERE NOT EXISTS (SELECT 1 FROM sys_menu WHERE id = 16);
+
+INSERT INTO sys_menu (id, parent_id, menu_name, menu_type, path, component, perm_code, icon, sort_order)
+SELECT 17, 16, '编辑字典', 'BUTTON', NULL, NULL, 'sys:dict:edit', NULL, 1
+WHERE NOT EXISTS (SELECT 1 FROM sys_menu WHERE id = 17);
+
 -- Role-Menu bindings
 -- ADMIN gets all 1..13
 INSERT INTO sys_role_menu (id, role_id, menu_id) SELECT 1, 1, 1 WHERE NOT EXISTS (SELECT 1 FROM sys_role_menu WHERE id = 1);
@@ -97,3 +113,9 @@ INSERT INTO sys_role_menu (id, role_id, menu_id) SELECT 22, 3, 1 WHERE NOT EXIST
 INSERT INTO sys_role_menu (id, role_id, menu_id) SELECT 23, 3, 2 WHERE NOT EXISTS (SELECT 1 FROM sys_role_menu WHERE id = 23);
 INSERT INTO sys_role_menu (id, role_id, menu_id) SELECT 24, 3, 3 WHERE NOT EXISTS (SELECT 1 FROM sys_role_menu WHERE id = 24);
 INSERT INTO sys_role_menu (id, role_id, menu_id) SELECT 25, 3, 5 WHERE NOT EXISTS (SELECT 1 FROM sys_role_menu WHERE id = 25);
+
+-- ADMIN bindings for v1.1 menus (depts & dicts)
+INSERT INTO sys_role_menu (id, role_id, menu_id) SELECT 26, 1, 14 WHERE NOT EXISTS (SELECT 1 FROM sys_role_menu WHERE id = 26);
+INSERT INTO sys_role_menu (id, role_id, menu_id) SELECT 27, 1, 15 WHERE NOT EXISTS (SELECT 1 FROM sys_role_menu WHERE id = 27);
+INSERT INTO sys_role_menu (id, role_id, menu_id) SELECT 28, 1, 16 WHERE NOT EXISTS (SELECT 1 FROM sys_role_menu WHERE id = 28);
+INSERT INTO sys_role_menu (id, role_id, menu_id) SELECT 29, 1, 17 WHERE NOT EXISTS (SELECT 1 FROM sys_role_menu WHERE id = 29);

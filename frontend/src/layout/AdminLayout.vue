@@ -68,6 +68,7 @@
             </div>
             <template #dropdown>
               <el-dropdown-menu>
+                <el-dropdown-item command="profile">个人中心</el-dropdown-item>
                 <el-dropdown-item command="swagger">OpenAPI 接口文档</el-dropdown-item>
                 <el-dropdown-item divided command="logout">退出登录</el-dropdown-item>
               </el-dropdown-menu>
@@ -96,7 +97,9 @@ const collapsed = ref(false)
 const menus = computed(() => authStore.user?.menus || [])
 
 function handleCommand(cmd: string) {
-  if (cmd === 'logout') {
+  if (cmd === 'profile') {
+    router.push('/profile')
+  } else if (cmd === 'logout') {
     authStore.logout()
     router.push('/login')
   } else if (cmd === 'swagger') {

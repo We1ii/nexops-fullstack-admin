@@ -27,6 +27,7 @@ public class OpsTicket {
     private String assigneeName;
     private String resolution;
     private Integer slaHours;
+    private Integer overdue;
     private LocalDateTime resolvedTime;
     private LocalDateTime closedTime;
     @TableLogic

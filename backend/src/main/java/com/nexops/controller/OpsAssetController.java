@@ -6,11 +6,15 @@ import com.nexops.audit.AuditLog;
 import com.nexops.common.BusinessException;
 import com.nexops.common.PageResult;
 import com.nexops.common.Result;
+import com.nexops.dto.AssetActionRequest;
 import com.nexops.dto.AssetSaveRequest;
 import com.nexops.entity.OpsAsset;
+import com.nexops.entity.OpsAssetLog;
 import com.nexops.entity.SysUser;
+import com.nexops.mapper.OpsAssetLogMapper;
 import com.nexops.mapper.OpsAssetMapper;
 import com.nexops.mapper.SysUserMapper;
+import com.nexops.security.SecurityUtils;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
@@ -18,6 +22,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 import org.springframework.web.bind.annotation.*;
 
@@ -33,9 +38,10 @@ import java.util.List;
 public class OpsAssetController {
 
     private final OpsAssetMapper assetMapper;
+    private final OpsAssetLogMapper assetLogMapper;
     private final SysUserMapper userMapper;
 
-    @Operation(summary = "分页查询资产")
+    @Operation(summary = "分页查询资产（支持 scope=mine 查看我名下资产）")
     @PreAuthorize("hasAuthority('asset:list')")
     @GetMapping
     public Result<PageResult<OpsAsset>> page(
@@ -43,9 +49,13 @@ public class OpsAssetController {
             @RequestParam(defaultValue = "10") long size,
             @RequestParam(required = false) String keyword,
             @RequestParam(required = false) String category,
-            @RequestParam(required = false) String status) {
+            @RequestParam(required = false) String status,
+            @RequestParam(required = false) String scope) {
 
         LambdaQueryWrapper<OpsAsset> qw = buildQuery(keyword, category, status);
+        if ("mine".equals(scope)) {
+            qw.eq(OpsAsset::getOwnerId, SecurityUtils.getCurrentUser().getUserId());
+        }
         Page<OpsAsset> page = assetMapper.selectPage(new Page<>(current, size), qw);
         return Result.ok(PageResult.of(page));
     }
@@ -63,6 +73,7 @@ public class OpsAssetController {
     @PreAuthorize("hasAuthority('asset:edit')")
     @AuditLog(module = "资产管理", action = "新增资产")
     @PostMapping
+    @Transactional(rollbackFor = Exception.class)
     public Result<OpsAsset> create(@Valid @RequestBody AssetSaveRequest req) {
         Long exists = assetMapper.selectCount(new LambdaQueryWrapper<OpsAsset>()
                 .eq(OpsAsset::getAssetCode, req.getAssetCode()));
@@ -71,10 +82,119 @@ public class OpsAssetController {
         }
         OpsAsset asset = new OpsAsset();
         applyFields(asset, req);
+        asset.setVersion(0);
         asset.setCreateTime(LocalDateTime.now());
         asset.setUpdateTime(LocalDateTime.now());
         assetMapper.insert(asset);
+
+        writeAssetLog(asset, "PURCHASE", null, asset.getStatus(), null, asset.getOwnerName(),
+                SecurityUtils.getCurrentUser().getUser().getNickname(), null, "资产入库登记");
         return Result.ok(asset);
+    }
+
+    @Operation(summary = "查看资产全生命周期流转履历")
+    @PreAuthorize("hasAuthority('asset:list')")
+    @GetMapping("/{id}/logs")
+    public Result<List<OpsAssetLog>> logs(@PathVariable Long id) {
+        List<OpsAssetLog> logs = assetLogMapper.selectList(new LambdaQueryWrapper<OpsAssetLog>()
+                .eq(OpsAssetLog::getAssetId, id)
+                .orderByDesc(OpsAssetLog::getId));
+        return Result.ok(logs);
+    }
+
+    @Operation(summary = "资产状态流转（领用/归还/送修/修复/报废，含乐观锁）")
+    @PreAuthorize("hasAuthority('asset:edit')")
+    @AuditLog(module = "资产管理", action = "资产状态流转")
+    @PostMapping("/{id}/action")
+    @Transactional(rollbackFor = Exception.class)
+    public Result<OpsAsset> action(@PathVariable Long id, @Valid @RequestBody AssetActionRequest req) {
+        OpsAsset asset = assetMapper.selectById(id);
+        if (asset == null) {
+            throw new BusinessException("资产不存在");
+        }
+        if ("SCRAPPED".equals(asset.getStatus())) {
+            throw new BusinessException("已报废资产不可再流转");
+        }
+
+        String fromStatus = asset.getStatus();
+        String fromOwner = asset.getOwnerName();
+        String actionType = req.getActionType();
+
+        switch (actionType) {
+            case "ASSIGN":
+                if (!"IDLE".equals(fromStatus)) {
+                    throw new BusinessException("仅闲置状态的资产允许领用出库");
+                }
+                if (req.getTargetOwnerId() == null) {
+                    throw new BusinessException("领用出库必须指定领用人");
+                }
+                SysUser owner = userMapper.selectById(req.getTargetOwnerId());
+                if (owner == null) {
+                    throw new BusinessException("领用人不存在");
+                }
+                asset.setStatus("IN_USE");
+                asset.setOwnerId(owner.getId());
+                asset.setOwnerName(owner.getNickname());
+                if (StringUtils.hasText(owner.getDepartment())) {
+                    asset.setDepartment(owner.getDepartment());
+                }
+                break;
+            case "RETURN":
+                if (!"IN_USE".equals(fromStatus)) {
+                    throw new BusinessException("仅使用中的资产允许归还入库");
+                }
+                asset.setStatus("IDLE");
+                asset.setOwnerId(null);
+                asset.setOwnerName(null);
+                break;
+            case "REPAIR":
+                asset.setStatus("MAINTENANCE");
+                break;
+            case "FINISH_REPAIR":
+                if (!"MAINTENANCE".equals(fromStatus)) {
+                    throw new BusinessException("仅维修中的资产允许标记修复完成");
+                }
+                asset.setStatus(asset.getOwnerId() != null ? "IN_USE" : "IDLE");
+                break;
+            case "SCRAP":
+                asset.setStatus("SCRAPPED");
+                asset.setOwnerId(null);
+                asset.setOwnerName(null);
+                break;
+            default:
+                throw new BusinessException("不支持的资产流转类型: " + actionType);
+        }
+
+        if (StringUtils.hasText(req.getTargetLocation())) {
+            asset.setLocation(req.getTargetLocation());
+        }
+        asset.setUpdateTime(LocalDateTime.now());
+
+        int updated = assetMapper.updateById(asset);
+        if (updated == 0) {
+            throw new BusinessException("该资产正在被他人并发操作，请刷新后重试");
+        }
+
+        writeAssetLog(asset, actionType, fromStatus, asset.getStatus(), fromOwner, asset.getOwnerName(),
+                SecurityUtils.getCurrentUser().getUser().getNickname(), null, req.getRemark());
+        return Result.ok(asset);
+    }
+
+    private void writeAssetLog(OpsAsset asset, String actionType, String fromStatus, String toStatus,
+                               String fromOwner, String toOwner, String operatorName, String ticketNo, String remark) {
+        OpsAssetLog log = new OpsAssetLog();
+        log.setAssetId(asset.getId());
+        log.setAssetCode(asset.getAssetCode());
+        log.setActionType(actionType);
+        log.setFromStatus(fromStatus);
+        log.setToStatus(toStatus);
+        log.setFromOwner(fromOwner);
+        log.setToOwner(toOwner);
+        log.setOperatorName(operatorName);
+        log.setTicketNo(ticketNo);
+        log.setRemark(remark);
+        log.setCreateTime(LocalDateTime.now());
+        assetLogMapper.insert(log);
     }
 
     @Operation(summary = "更新资产")

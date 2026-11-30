@@ -1,10 +1,15 @@
 package com.nexops.controller;
 
 import com.nexops.audit.AuditLog;
+import com.nexops.common.BusinessException;
 import com.nexops.common.Result;
 import com.nexops.dto.LoginRequest;
+import com.nexops.dto.PasswordChangeRequest;
+import com.nexops.dto.ProfileUpdateRequest;
 import com.nexops.entity.SysMenu;
+import com.nexops.entity.SysUser;
 import com.nexops.mapper.SysMenuMapper;
+import com.nexops.mapper.SysUserMapper;
 import com.nexops.security.JwtTokenProvider;
 import com.nexops.security.LoginUser;
 import com.nexops.security.SecurityUtils;
@@ -15,9 +20,11 @@ import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.web.bind.annotation.*;
 
 import javax.validation.Valid;
+import java.time.LocalDateTime;
 import java.util.*;
 import java.util.stream.Collectors;
 
@@ -30,6 +37,8 @@ public class AuthController {
     private final AuthenticationManager authenticationManager;
     private final JwtTokenProvider jwtTokenProvider;
     private final SysMenuMapper menuMapper;
+    private final SysUserMapper userMapper;
+    private final PasswordEncoder passwordEncoder;
 
     @GetMapping("/health")
     public Result<Map<String, Object>> health() {
@@ -62,6 +71,48 @@ public class AuthController {
         return Result.ok(buildUserProfile(loginUser));
     }
 
+    @Operation(summary = "更新当前用户个人资料")
+    @AuditLog(module = "个人中心", action = "更新个人资料")
+    @PutMapping("/auth/profile")
+    public Result<Map<String, Object>> updateProfile(@Valid @RequestBody ProfileUpdateRequest req) {
+        LoginUser loginUser = SecurityUtils.getCurrentUser();
+        SysUser user = userMapper.selectById(loginUser.getUserId());
+        if (user == null) {
+            throw new BusinessException("用户不存在");
+        }
+        user.setNickname(req.getNickname());
+        user.setEmail(req.getEmail());
+        user.setPhone(req.getPhone());
+        if (req.getDepartment() != null) {
+            user.setDepartment(req.getDepartment());
+        }
+        user.setUpdateTime(LocalDateTime.now());
+        userMapper.updateById(user);
+        loginUser.getUser().setNickname(user.getNickname());
+        loginUser.getUser().setEmail(user.getEmail());
+        loginUser.getUser().setPhone(user.getPhone());
+        loginUser.getUser().setDepartment(user.getDepartment());
+        return Result.ok(buildUserProfile(loginUser));
+    }
+
+    @Operation(summary = "修改当前用户密码")
+    @AuditLog(module = "个人中心", action = "修改登录密码")
+    @PutMapping("/auth/password")
+    public Result<Void> changePassword(@Valid @RequestBody PasswordChangeRequest req) {
+        LoginUser loginUser = SecurityUtils.getCurrentUser();
+        SysUser user = userMapper.selectById(loginUser.getUserId());
+        if (user == null) {
+            throw new BusinessException("用户不存在");
+        }
+        if (!passwordEncoder.matches(req.getOldPassword(), user.getPassword())) {
+            throw new BusinessException("原密码输入不正确");
+        }
+        user.setPassword(passwordEncoder.encode(req.getNewPassword()));
+        user.setUpdateTime(LocalDateTime.now());
+        userMapper.updateById(user);
+        return Result.ok();
+    }
+
     private Map<String, Object> buildUserProfile(LoginUser loginUser) {
         List<SysMenu> allMenus = menuMapper.selectMenusByUserId(loginUser.getUserId());
         List<SysMenu> navMenus = allMenus.stream()
@@ -74,6 +125,7 @@ public class AuthController {
         profile.put("nickname", loginUser.getUser().getNickname());
         profile.put("department", loginUser.getUser().getDepartment());
         profile.put("email", loginUser.getUser().getEmail());
+        profile.put("phone", loginUser.getUser().getPhone());
         profile.put("roles", loginUser.getRoles());
         profile.put("permissions", loginUser.getPermissions());
         profile.put("menus", buildMenuTree(navMenus, 0L));

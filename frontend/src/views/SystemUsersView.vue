@@ -1,9 +1,28 @@
 <template>
-  <div class="page-container">
+  <div class="users-grid">
+    <!-- Left Dept Filter Tree -->
+    <div class="card-panel">
+      <div class="dept-header">
+        <span>按部门筛选</span>
+        <el-button v-if="query.department" link type="primary" size="small" @click="clearDept">重置</el-button>
+      </div>
+      <el-tree
+        :data="deptTree"
+        node-key="id"
+        default-expand-all
+        highlight-current
+        :props="{ label: 'deptName', children: 'children' }"
+        @node-click="onDeptClick"
+      />
+    </div>
+
     <div class="card-panel">
       <div class="toolbar">
         <div class="toolbar-left">
-          <el-input v-model="query.keyword" placeholder="搜索用户名 / 姓名 / 部门" clearable style="width: 240px" @keyup.enter="loadList" />
+          <el-tag v-if="query.department" closable type="primary" @close="clearDept">
+            部门：{{ query.department }}
+          </el-tag>
+          <el-input v-model="query.keyword" placeholder="搜索用户名 / 姓名 / 部门" clearable style="width: 220px" @keyup.enter="loadList" />
           <el-button type="primary" plain @click="loadList">查询</el-button>
         </div>
         <div class="toolbar-right">
@@ -94,15 +113,16 @@
 <script setup lang="ts">
 import { onMounted, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
-import { roleApi, userApi } from '@/api'
+import { deptApi, roleApi, userApi } from '@/api'
 
 const loading = ref(false)
 const saving = ref(false)
 const rows = ref<any[]>([])
 const total = ref(0)
 const roleList = ref<any[]>([])
+const deptTree = ref<any[]>([])
 
-const query = reactive({ current: 1, size: 10, keyword: '' })
+const query = reactive({ current: 1, size: 10, keyword: '', department: '' })
 const dialogVisible = ref(false)
 const editId = ref<number | null>(null)
 
@@ -170,8 +190,44 @@ async function handleDelete(id: number) {
   loadList()
 }
 
+function onDeptClick(node: any) {
+  query.department = node.parentId === 0 ? '' : node.deptName
+  query.current = 1
+  loadList()
+}
+
+function clearDept() {
+  query.department = ''
+  query.current = 1
+  loadList()
+}
+
 onMounted(async () => {
   loadList()
-  roleList.value = await roleApi.list()
+  const [roles, depts] = await Promise.all([roleApi.list(), deptApi.tree()])
+  roleList.value = roles
+  deptTree.value = depts
 })
 </script>
+
+<style scoped>
+.users-grid {
+  display: grid;
+  grid-template-columns: 240px 1fr;
+  gap: 16px;
+  align-items: start;
+}
+.dept-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-weight: 600;
+  font-size: 14px;
+  margin-bottom: 12px;
+}
+@media (max-width: 960px) {
+  .users-grid {
+    grid-template-columns: 1fr;
+  }
+}
+</style>
