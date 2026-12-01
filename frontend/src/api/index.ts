@@ -152,3 +152,20 @@ export const auditApi = {
   page: (params: Record<string, any>) =>
     request.get<any, PageResult<any>>('/system/audit-logs', { params })
 }
+
+export const announcementApi = {
+  page: (params: Record<string, any>) =>
+    request.get<any, PageResult<any>>('/announcements', { params }),
+  create: (data: any) => request.post('/announcements', data),
+  update: (id: number, data: any) => request.put(`/announcements/${id}`, data),
+  delete: (id: number) => request.delete(`/announcements/${id}`)
+}
+
+export const oncallApi = {
+  page: (params: Record<string, any>) =>
+    request.get<any, PageResult<any>>('/oncall', { params }),
+  today: () => request.get<any, any>('/oncall/today'),
+  create: (data: any) => request.post('/oncall', data),
+  update: (id: number, data: any) => request.put(`/oncall/${id}`, data),
+  delete: (id: number) => request.delete(`/oncall/${id}`)
+}

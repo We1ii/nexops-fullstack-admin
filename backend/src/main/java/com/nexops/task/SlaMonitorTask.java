@@ -19,7 +19,7 @@ public class SlaMonitorTask {
 
     private final OpsTicketMapper ticketMapper;
 
-    @Scheduled(fixedRate = 60000)
+    @Scheduled(initialDelay = 15000, fixedRate = 60000)
     public void scanOverdueTickets() {
         List<OpsTicket> activeTickets = ticketMapper.selectList(
                 new LambdaQueryWrapper<OpsTicket>()

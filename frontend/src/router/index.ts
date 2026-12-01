@@ -79,7 +79,19 @@ const routes: RouteRecordRaw[] = [
         name: 'Profile',
         component: () => import('@/views/ProfileView.vue'),
         meta: { title: '个人中心' }
-      }
+      },
+      {
+        path: '/announcements',
+        name: 'Announcements',
+        component: () => import('@/views/AnnouncementsView.vue'),
+        meta: { title: '运维公告', perm: 'notice:list' }
+      },
+      {
+        path: '/oncall',
+        name: 'Oncall',
+        component: () => import('@/views/OncallView.vue'),
+        meta: { title: '运维值班', perm: 'oncall:list' }
+      },
     ]
   },
   {

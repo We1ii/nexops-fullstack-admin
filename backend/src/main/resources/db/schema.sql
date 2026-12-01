@@ -214,3 +214,29 @@ CREATE TABLE IF NOT EXISTS ops_kb_article (
     create_time DATETIME DEFAULT CURRENT_TIMESTAMP,
     update_time DATETIME DEFAULT CURRENT_TIMESTAMP
 );
+
+CREATE TABLE IF NOT EXISTS sys_announcement (
+                                                id BIGINT AUTO_INCREMENT PRIMARY KEY,
+                                                title VARCHAR(150) NOT NULL,
+    content VARCHAR(2000) NOT NULL,
+    level VARCHAR(20) NOT NULL DEFAULT 'INFO' COMMENT 'INFO, WARNING, URGENT',
+    pinned TINYINT NOT NULL DEFAULT 0 COMMENT '1=置顶, 0=普通',
+    status TINYINT NOT NULL DEFAULT 1 COMMENT '1=已发布, 0=草稿',
+    author_name VARCHAR(50) NOT NULL,
+    deleted TINYINT NOT NULL DEFAULT 0,
+    create_time DATETIME DEFAULT CURRENT_TIMESTAMP
+    );
+
+CREATE TABLE IF NOT EXISTS ops_oncall_schedule (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    duty_date DATE NOT NULL,
+    shift_type VARCHAR(20) NOT NULL DEFAULT 'ALL_DAY' COMMENT 'DAY, NIGHT, ALL_DAY',
+    primary_user_id BIGINT NOT NULL,
+    primary_user_name VARCHAR(50),
+    primary_phone VARCHAR(20),
+    backup_user_id BIGINT,
+    backup_user_name VARCHAR(50),
+    remark VARCHAR(300),
+    deleted TINYINT NOT NULL DEFAULT 0,
+    create_time DATETIME DEFAULT CURRENT_TIMESTAMP
+);
