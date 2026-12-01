@@ -92,6 +92,12 @@ const routes: RouteRecordRaw[] = [
         component: () => import('@/views/OncallView.vue'),
         meta: { title: '运维值班', perm: 'oncall:list' }
       },
+      {
+        path: '/inspections',
+        name: 'Inspections',
+        component: () => import('@/views/InspectionsView.vue'),
+        meta: { title: '设备巡检', perm: 'inspect:list' }
+      },
     ]
   },
   {

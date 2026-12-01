@@ -1,32 +1,16 @@
 package com.nexops.service;
 
 import com.nexops.entity.SysNotice;
-import com.nexops.mapper.SysNoticeMapper;
-import com.nexops.ws.NoticeWebSocketHandler;
-import lombok.RequiredArgsConstructor;
-import org.springframework.stereotype.Service;
 
-import java.time.LocalDateTime;
+import java.util.Map;
 
-@Service
-@RequiredArgsConstructor
-public class NoticeService {
+public interface NoticeService {
 
-    private final SysNoticeMapper noticeMapper;
-    private final NoticeWebSocketHandler webSocketHandler;
+    SysNotice sendNotice(Long userId, String title, String content, String noticeType, Long relatedTicketId);
 
-    public SysNotice sendNotice(Long userId, String title, String content, String noticeType, Long relatedTicketId) {
-        if (userId == null) return null;
-        SysNotice notice = new SysNotice();
-        notice.setUserId(userId);
-        notice.setTitle(title);
-        notice.setContent(content);
-        notice.setNoticeType(noticeType);
-        notice.setIsRead(0);
-        notice.setRelatedTicketId(relatedTicketId);
-        notice.setCreateTime(LocalDateTime.now());
-        noticeMapper.insert(notice);
-        webSocketHandler.pushToUser(userId, notice);
-        return notice;
-    }
+    Map<String, Object> listMyNotices();
+
+    void markRead(Long id);
+
+    void markAllRead();
 }

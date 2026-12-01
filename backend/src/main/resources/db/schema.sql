@@ -240,3 +240,18 @@ CREATE TABLE IF NOT EXISTS ops_oncall_schedule (
     deleted TINYINT NOT NULL DEFAULT 0,
     create_time DATETIME DEFAULT CURRENT_TIMESTAMP
 );
+
+CREATE TABLE IF NOT EXISTS ops_inspection(
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    asset_id BIGINT NOT NULL ,
+    asset_code VARCHAR(50),
+    asset_name VARCHAR(100),
+    cpu_usage INT NOT NULL DEFAULT 0,
+    mem_usage INT NOT NULL DEFAULT 0,
+    disk_usage INT  NOT NULL DEFAULT 0,
+    result VARCHAR(20) NOT NULL DEFAULT 'NORMAL'  COMMENT 'NORMAL, ABNORMAL',
+    remark VARCHAR(500),
+    inspector_name VARCHAR(50),
+    ticket_no VARCHAR(50),
+    inspect_time DATETIME DEFAULT CURRENT_TIMESTAMP
+);

@@ -1,16 +1,13 @@
 package com.nexops.controller;
 
-import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
-import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.nexops.common.PageResult;
 import com.nexops.common.Result;
 import com.nexops.entity.SysAuditLog;
-import com.nexops.mapper.SysAuditLogMapper;
+import com.nexops.service.SysAuditLogService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.access.prepost.PreAuthorize;
-import org.springframework.util.StringUtils;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -22,7 +19,7 @@ import org.springframework.web.bind.annotation.RestController;
 @RequiredArgsConstructor
 public class SysAuditLogController {
 
-    private final SysAuditLogMapper auditLogMapper;
+    private final SysAuditLogService auditLogService;
 
     @Operation(summary = "分页查询审计日志")
     @PreAuthorize("hasAuthority('sys:audit:list')")
@@ -33,20 +30,6 @@ public class SysAuditLogController {
             @RequestParam(required = false) String username,
             @RequestParam(required = false) String module,
             @RequestParam(required = false) Integer status) {
-
-        LambdaQueryWrapper<SysAuditLog> qw = new LambdaQueryWrapper<>();
-        if (StringUtils.hasText(username)) {
-            qw.like(SysAuditLog::getUsername, username);
-        }
-        if (StringUtils.hasText(module)) {
-            qw.like(SysAuditLog::getModule, module);
-        }
-        if (status != null) {
-            qw.eq(SysAuditLog::getStatus, status);
-        }
-        qw.orderByDesc(SysAuditLog::getId);
-
-        Page<SysAuditLog> page = auditLogMapper.selectPage(new Page<>(current, size), qw);
-        return Result.ok(PageResult.of(page));
+        return Result.ok(auditLogService.page(current, size, username, module, status));
     }
 }

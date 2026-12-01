@@ -169,3 +169,10 @@ export const oncallApi = {
   update: (id: number, data: any) => request.put(`/oncall/${id}`, data),
   delete: (id: number) => request.delete(`/oncall/${id}`)
 }
+
+export const inspectionApi = {
+  page: (params: Record<string, any>) =>
+    request.get<any, PageResult<any>>('/inspections', { params }),
+  stats: () => request.get<any, { total: number; normalCount: number; abnormalCount: number }>('/inspections/stats'),
+  submit: (data: any) => request.post<any, any>('/inspections', data)
+}

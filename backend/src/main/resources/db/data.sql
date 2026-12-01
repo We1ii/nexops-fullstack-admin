@@ -111,6 +111,14 @@ INSERT INTO sys_menu (id, parent_id, menu_name, menu_type, path, component, perm
 SELECT 24, 23, '管理排班', 'BUTTON', NULL, NULL, 'oncall:edit', NULL, 1
     WHERE NOT EXISTS (SELECT 1 FROM sys_menu WHERE id = 24);
 
+-- 设备巡检菜单与按钮权限
+INSERT INTO sys_menu (id, parent_id, menu_name, menu_type, path, component, perm_code, icon, sort_order)
+SELECT 25, 0, '设备巡检', 'MENU', '/inspections', 'inspections/index', 'inspect:list', 'Checked', 7
+    WHERE NOT EXISTS (SELECT 1 FROM sys_menu WHERE id = 25);
+INSERT INTO sys_menu (id, parent_id, menu_name, menu_type, path, component, perm_code, icon, sort_order)
+SELECT 26, 25, '提交巡检', 'BUTTON', NULL, NULL, 'inspect:edit', NULL, 1
+    WHERE NOT EXISTS (SELECT 1 FROM sys_menu WHERE id = 26);
+
 
 -- Role-Menu bindings
 -- ADMIN gets all 1..13
@@ -171,3 +179,10 @@ INSERT INTO sys_role_menu (id, role_id, menu_id) SELECT 42, 1, 24 WHERE NOT EXIS
 INSERT INTO sys_role_menu (id, role_id, menu_id) SELECT 43, 2, 23 WHERE NOT EXISTS (SELECT 1 FROM sys_role_menu WHERE id = 43);
 INSERT INTO sys_role_menu (id, role_id, menu_id) SELECT 44, 2, 24 WHERE NOT EXISTS (SELECT 1 FROM sys_role_menu WHERE id = 44);
 INSERT INTO sys_role_menu (id, role_id, menu_id) SELECT 45, 3, 23 WHERE NOT EXISTS (SELECT 1 FROM sys_role_menu WHERE id = 45);
+
+-- 角色授权：ADMIN(1) 和 OPS_ENGINEER(2) 可看+可提交，EMPLOYEE(3) 仅可查看
+INSERT INTO sys_role_menu (id, role_id, menu_id) SELECT 46, 1, 25 WHERE NOT EXISTS (SELECT 1 FROM sys_role_menu WHERE id = 46);
+INSERT INTO sys_role_menu (id, role_id, menu_id) SELECT 47, 1, 26 WHERE NOT EXISTS (SELECT 1 FROM sys_role_menu WHERE id = 47);
+INSERT INTO sys_role_menu (id, role_id, menu_id) SELECT 48, 2, 25 WHERE NOT EXISTS (SELECT 1 FROM sys_role_menu WHERE id = 48);
+INSERT INTO sys_role_menu (id, role_id, menu_id) SELECT 49, 2, 26 WHERE NOT EXISTS (SELECT 1 FROM sys_role_menu WHERE id = 49);
+INSERT INTO sys_role_menu (id, role_id, menu_id) SELECT 50, 3, 25 WHERE NOT EXISTS (SELECT 1 FROM sys_role_menu WHERE id = 50);
