@@ -119,6 +119,32 @@ INSERT INTO sys_menu (id, parent_id, menu_name, menu_type, path, component, perm
 SELECT 26, 25, '提交巡检', 'BUTTON', NULL, NULL, 'inspect:edit', NULL, 1
     WHERE NOT EXISTS (SELECT 1 FROM sys_menu WHERE id = 26);
 
+-- 证书监控菜单与按钮权限
+INSERT INTO sys_menu (id, parent_id, menu_name, menu_type, path, component, perm_code, icon, sort_order)
+SELECT 27, 0, '证书监控', 'MENU', '/certs', 'certs/index', 'cert:list', 'Key', 8
+    WHERE NOT EXISTS (SELECT 1 FROM sys_menu WHERE id = 27);
+INSERT INTO sys_menu (id, parent_id, menu_name, menu_type, path, component, perm_code, icon, sort_order)
+SELECT 28, 27, '管理证书', 'BUTTON', NULL, NULL, 'cert:edit', NULL, 1
+    WHERE NOT EXISTS (SELECT 1 FROM sys_menu WHERE id = 28);
+
+-- 运维中心目录（将 运维知识库/运维公告/运维值班 归入同一折叠目录）
+INSERT INTO sys_menu (id, parent_id, menu_name, menu_type, path, component, perm_code, icon, sort_order)
+SELECT 29, 0, '运维中心', 'DIR', '/ops', NULL, 'ops:dir', 'Operation', 5
+    WHERE NOT EXISTS (SELECT 1 FROM sys_menu WHERE id = 29);
+
+UPDATE sys_menu SET parent_id = 29, sort_order = 1 WHERE id = 19;
+UPDATE sys_menu SET parent_id = 29, sort_order = 2 WHERE id = 21;
+UPDATE sys_menu SET parent_id = 29, sort_order = 3 WHERE id = 23;
+
+-- 证书监控菜单与按钮权限
+INSERT INTO sys_menu (id, parent_id, menu_name, menu_type, path, component, perm_code, icon, sort_order)
+SELECT 27, 0, '证书监控', 'MENU', '/certs', 'certs/index', 'cert:list', 'Key', 8
+    WHERE NOT EXISTS (SELECT 1 FROM sys_menu WHERE id = 27);
+
+INSERT INTO sys_menu (id, parent_id, menu_name, menu_type, path, component, perm_code, icon, sort_order)
+SELECT 28, 27, '管理证书', 'BUTTON', NULL, NULL, 'cert:edit', NULL, 1
+    WHERE NOT EXISTS (SELECT 1 FROM sys_menu WHERE id = 28);
+
 
 -- Role-Menu bindings
 -- ADMIN gets all 1..13
@@ -186,3 +212,15 @@ INSERT INTO sys_role_menu (id, role_id, menu_id) SELECT 47, 1, 26 WHERE NOT EXIS
 INSERT INTO sys_role_menu (id, role_id, menu_id) SELECT 48, 2, 25 WHERE NOT EXISTS (SELECT 1 FROM sys_role_menu WHERE id = 48);
 INSERT INTO sys_role_menu (id, role_id, menu_id) SELECT 49, 2, 26 WHERE NOT EXISTS (SELECT 1 FROM sys_role_menu WHERE id = 49);
 INSERT INTO sys_role_menu (id, role_id, menu_id) SELECT 50, 3, 25 WHERE NOT EXISTS (SELECT 1 FROM sys_role_menu WHERE id = 50);
+
+-- 角色授权：ADMIN(1) 和 OPS_ENGINEER(2) 可看+可提交，EMPLOYEE(3) 仅可查看
+INSERT INTO sys_role_menu (id, role_id, menu_id) SELECT 51, 1, 27 WHERE NOT EXISTS (SELECT 1 FROM sys_role_menu WHERE id = 51);
+INSERT INTO sys_role_menu (id, role_id, menu_id) SELECT 52, 1, 28 WHERE NOT EXISTS (SELECT 1 FROM sys_role_menu WHERE id = 52);
+INSERT INTO sys_role_menu (id, role_id, menu_id) SELECT 53, 2, 27 WHERE NOT EXISTS (SELECT 1 FROM sys_role_menu WHERE id = 53);
+INSERT INTO sys_role_menu (id, role_id, menu_id) SELECT 54, 2, 28 WHERE NOT EXISTS (SELECT 1 FROM sys_role_menu WHERE id = 54);
+INSERT INTO sys_role_menu (id, role_id, menu_id) SELECT 55, 3, 27 WHERE NOT EXISTS (SELECT 1 FROM sys_role_menu WHERE id = 55);
+
+-- 运维中心目录授权给全部三个角色
+INSERT INTO sys_role_menu (id, role_id, menu_id) SELECT 56, 1, 29 WHERE NOT EXISTS (SELECT 1 FROM sys_role_menu WHERE id = 56);
+INSERT INTO sys_role_menu (id, role_id, menu_id) SELECT 57, 2, 29 WHERE NOT EXISTS (SELECT 1 FROM sys_role_menu WHERE id = 57);
+INSERT INTO sys_role_menu (id, role_id, menu_id) SELECT 58, 3, 29 WHERE NOT EXISTS (SELECT 1 FROM sys_role_menu WHERE id = 58);

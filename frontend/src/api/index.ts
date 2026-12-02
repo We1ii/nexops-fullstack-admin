@@ -176,3 +176,13 @@ export const inspectionApi = {
   stats: () => request.get<any, { total: number; normalCount: number; abnormalCount: number }>('/inspections/stats'),
   submit: (data: any) => request.post<any, any>('/inspections', data)
 }
+
+export const certApi = {
+  page: (params: Record<string, any>) =>
+    request.get<any, PageResult<any>>('/certs', { params }),
+  create: (data: any) => request.post('/certs', data),
+  update: (id: number, data: any) => request.put(`/certs/${id}`, data),
+  renew: (id: number, extendDays = 365) =>
+    request.post(`/certs/${id}/renew`, null, { params: { extendDays } }),
+  delete: (id: number) => request.delete(`/certs/${id}`)
+}

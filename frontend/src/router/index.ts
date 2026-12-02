@@ -98,6 +98,12 @@ const routes: RouteRecordRaw[] = [
         component: () => import('@/views/InspectionsView.vue'),
         meta: { title: '设备巡检', perm: 'inspect:list' }
       },
+      {
+        path: '/certs',
+        name: 'Certs',
+        component: () => import('@/views/CertsView.vue'),
+        meta: { title: '证书监控', perm: 'cert:list' }
+      },
     ]
   },
   {

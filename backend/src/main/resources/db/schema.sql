@@ -255,3 +255,16 @@ CREATE TABLE IF NOT EXISTS ops_inspection(
     ticket_no VARCHAR(50),
     inspect_time DATETIME DEFAULT CURRENT_TIMESTAMP
 );
+
+CREATE TABLE IF NOT EXISTS ops_ssl_cert(
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    domain VARCHAR(150) NOT NULL,
+    issuer VARCHAR(100),
+    expire_date DATE NOT NULL,
+    owner_name VARCHAR(50),
+    renew_count INT NOT NULL DEFAULT 0,
+    last_renew_time DATETIME,
+    remark VARCHAR(300),
+    deleted TINYINT NOT NULL DEFAULT 0,
+    create_time DATETIME DEFAULT CURRENT_TIMESTAMP
+);
