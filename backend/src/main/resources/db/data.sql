@@ -132,6 +132,17 @@ INSERT INTO sys_menu (id, parent_id, menu_name, menu_type, path, component, perm
 SELECT 29, 0, '运维中心', 'DIR', '/ops', NULL, 'ops:dir', 'Operation', 5
     WHERE NOT EXISTS (SELECT 1 FROM sys_menu WHERE id = 29);
 
+-- 发布审批菜单与按钮权限（挂在 运维中心 id=29 下）
+INSERT INTO sys_menu (id, parent_id, menu_name, menu_type, path, component, perm_code, icon, sort_order)
+SELECT 30, 29, '发布审批', 'MENU', '/releases', 'releases/index', 'release:list', 'Promotion', 4
+    WHERE NOT EXISTS (SELECT 1 FROM sys_menu WHERE id = 30);
+INSERT INTO sys_menu (id, parent_id, menu_name, menu_type, path, component, perm_code, icon, sort_order)
+SELECT 31, 30, '提交发布', 'BUTTON', NULL, NULL, 'release:create', NULL, 1
+    WHERE NOT EXISTS (SELECT 1 FROM sys_menu WHERE id = 31);
+INSERT INTO sys_menu (id, parent_id, menu_name, menu_type, path, component, perm_code, icon, sort_order)
+SELECT 32, 30, '审批发布', 'BUTTON', NULL, NULL, 'release:approve', NULL, 2
+    WHERE NOT EXISTS (SELECT 1 FROM sys_menu WHERE id = 32);
+
 UPDATE sys_menu SET parent_id = 29, sort_order = 1 WHERE id = 19;
 UPDATE sys_menu SET parent_id = 29, sort_order = 2 WHERE id = 21;
 UPDATE sys_menu SET parent_id = 29, sort_order = 3 WHERE id = 23;
@@ -224,3 +235,12 @@ INSERT INTO sys_role_menu (id, role_id, menu_id) SELECT 55, 3, 27 WHERE NOT EXIS
 INSERT INTO sys_role_menu (id, role_id, menu_id) SELECT 56, 1, 29 WHERE NOT EXISTS (SELECT 1 FROM sys_role_menu WHERE id = 56);
 INSERT INTO sys_role_menu (id, role_id, menu_id) SELECT 57, 2, 29 WHERE NOT EXISTS (SELECT 1 FROM sys_role_menu WHERE id = 57);
 INSERT INTO sys_role_menu (id, role_id, menu_id) SELECT 58, 3, 29 WHERE NOT EXISTS (SELECT 1 FROM sys_role_menu WHERE id = 58);
+
+-- 角色授权：ADMIN(1) 全权限；OPS_ENGINEER(2) 与 EMPLOYEE(3) 仅看+提交，不可审批（职责分离）
+INSERT INTO sys_role_menu (id, role_id, menu_id) SELECT 59, 1, 30 WHERE NOT EXISTS (SELECT 1 FROM sys_role_menu WHERE id = 59);
+INSERT INTO sys_role_menu (id, role_id, menu_id) SELECT 60, 1, 31 WHERE NOT EXISTS (SELECT 1 FROM sys_role_menu WHERE id = 60);
+INSERT INTO sys_role_menu (id, role_id, menu_id) SELECT 61, 1, 32 WHERE NOT EXISTS (SELECT 1 FROM sys_role_menu WHERE id = 61);
+INSERT INTO sys_role_menu (id, role_id, menu_id) SELECT 62, 2, 30 WHERE NOT EXISTS (SELECT 1 FROM sys_role_menu WHERE id = 62);
+INSERT INTO sys_role_menu (id, role_id, menu_id) SELECT 63, 2, 31 WHERE NOT EXISTS (SELECT 1 FROM sys_role_menu WHERE id = 63);
+INSERT INTO sys_role_menu (id, role_id, menu_id) SELECT 64, 3, 30 WHERE NOT EXISTS (SELECT 1 FROM sys_role_menu WHERE id = 64);
+INSERT INTO sys_role_menu (id, role_id, menu_id) SELECT 65, 3, 31 WHERE NOT EXISTS (SELECT 1 FROM sys_role_menu WHERE id = 65);

@@ -186,3 +186,13 @@ export const certApi = {
     request.post(`/certs/${id}/renew`, null, { params: { extendDays } }),
   delete: (id: number) => request.delete(`/certs/${id}`)
 }
+
+export const releaseApi = {
+  page: (params: Record<string, any>) =>
+    request.get<any, PageResult<any>>('/releases', { params }),
+  create: (data: any) => request.post('/releases', data),
+  approve: (id: number, approved: boolean, comment: string) =>
+    request.post(`/releases/${id}/approve`, null, { params: { approved, comment } }),
+  deploy: (id: number, rollback = false) =>
+    request.post(`/releases/${id}/deploy`, null, { params: { rollback } })
+}

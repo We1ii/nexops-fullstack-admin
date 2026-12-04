@@ -268,3 +268,21 @@ CREATE TABLE IF NOT EXISTS ops_ssl_cert(
     deleted TINYINT NOT NULL DEFAULT 0,
     create_time DATETIME DEFAULT CURRENT_TIMESTAMP
 );
+
+CREATE TABLE IF NOT EXISTS ops_release(
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    release_no VARCHAR(50) NOT NULL,
+    app_name VARCHAR(80) NOT NULL,
+    version_tag VARCHAR(40) NOT NULL,
+    env VARCHAR(20) NOT NULL DEFAULT 'PROD' COMMENT 'TEST,STAGING,PROD',
+    change_summary 	VARCHAR(1000) NOT NULL,
+    rollback_plan VARCHAR(500) NOT NULL,
+    status VARCHAR(20) NOT NULL DEFAULT 'PENDING' COMMENT 'PENDING,APPROVED,REJECTED,DEPLOYED,ROLLBACK',
+    applicant_id BIGINT NOT NULL ,
+    applicant_name VARCHAR(50),
+    approver_name VARCHAR(50),
+    approve_comment VARCHAR(500),
+    approve_time DATETIME,
+    deploy_time	DATETIME,
+    create_time	DATETIME DEFAULT CURRENT_TIMESTAMP
+);
