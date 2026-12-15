@@ -3,6 +3,7 @@ package com.nexops.service;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.stereotype.Service;
 
 import java.util.*;
@@ -15,6 +16,24 @@ import java.util.concurrent.TimeUnit;
 @Slf4j
 @Service
 public class CacheService {
+
+    /**
+     * Atomic Redis Lua script: INCR key and set EXPIRE on first hit (or if TTL missing),
+     * preventing permanent keys if a failure occurs between INCR and EXPIRE.
+     */
+    private static final DefaultRedisScript<Long> ATOMIC_INCR_SCRIPT;
+
+    static {
+        ATOMIC_INCR_SCRIPT = new DefaultRedisScript<>();
+        ATOMIC_INCR_SCRIPT.setResultType(Long.class);
+        ATOMIC_INCR_SCRIPT.setScriptText(
+                "local current = redis.call('INCR', KEYS[1]); " +
+                "if current == 1 or redis.call('TTL', KEYS[1]) == -1 then " +
+                "  redis.call('EXPIRE', KEYS[1], tonumber(ARGV[1])); " +
+                "end; " +
+                "return current;"
+        );
+    }
 
     private final StringRedisTemplate redisTemplate;
     private final Map<String, LocalEntry> localStore = new ConcurrentHashMap<>();
@@ -90,28 +109,25 @@ public class CacheService {
     public long increment(String key, long ttlSeconds) {
         if (isRedisActive()) {
             try {
-                Long val = redisTemplate.opsForValue().increment(key);
-                if (val != null && val == 1L) {
-                    redisTemplate.expire(key, ttlSeconds, TimeUnit.SECONDS);
-                }
+                Long val = redisTemplate.execute(
+                        ATOMIC_INCR_SCRIPT,
+                        Collections.singletonList(key),
+                        String.valueOf(ttlSeconds)
+                );
                 return val != null ? val : 1L;
             } catch (Exception e) {
                 markRedisDown(e);
             }
         }
-        LocalEntry existing = localStore.get(key);
         long now = System.currentTimeMillis();
-        long nextVal;
-        long expireAt;
-        if (existing == null || existing.isExpired()) {
-            nextVal = 1L;
-            expireAt = now + ttlSeconds * 1000L;
-        } else {
-            nextVal = Long.parseLong(existing.value) + 1L;
-            expireAt = existing.expireAt;
-        }
-        localStore.put(key, new LocalEntry(String.valueOf(nextVal), expireAt));
-        return nextVal;
+        LocalEntry updated = localStore.compute(key, (k, existing) -> {
+            if (existing == null || existing.isExpired()) {
+                return new LocalEntry("1", now + ttlSeconds * 1000L);
+            }
+            long nextVal = Long.parseLong(existing.value) + 1L;
+            return new LocalEntry(String.valueOf(nextVal), existing.expireAt);
+        });
+        return Long.parseLong(updated.value);
     }
 
     public Set<String> keys(String prefix) {

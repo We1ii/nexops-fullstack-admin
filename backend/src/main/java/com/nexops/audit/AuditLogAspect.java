@@ -2,8 +2,8 @@ package com.nexops.audit;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.nexops.entity.SysAuditLog;
-import com.nexops.mapper.SysAuditLogMapper;
 import com.nexops.security.SecurityUtils;
+import com.nexops.service.SysAuditLogService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.aspectj.lang.ProceedingJoinPoint;
@@ -26,7 +26,7 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class AuditLogAspect {
 
-    private final SysAuditLogMapper auditLogMapper;
+    private final SysAuditLogService auditLogService;
     private final ObjectMapper objectMapper;
 
     @Around("@annotation(auditLog)")
@@ -73,11 +73,7 @@ public class AuditLogAspect {
             throw ex;
         } finally {
             record.setCostMs(System.currentTimeMillis() - start);
-            try {
-                auditLogMapper.insert(record);
-            } catch (Exception e) {
-                log.warn("Failed to persist audit log: {}", e.getMessage());
-            }
+            auditLogService.saveAsync(record);
         }
     }
 

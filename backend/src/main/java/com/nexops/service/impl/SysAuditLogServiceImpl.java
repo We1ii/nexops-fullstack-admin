@@ -7,9 +7,12 @@ import com.nexops.entity.SysAuditLog;
 import com.nexops.mapper.SysAuditLogMapper;
 import com.nexops.service.SysAuditLogService;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class SysAuditLogServiceImpl implements SysAuditLogService {
@@ -30,5 +33,15 @@ public class SysAuditLogServiceImpl implements SysAuditLogService {
         }
         qw.orderByDesc(SysAuditLog::getId);
         return PageResult.of(auditLogMapper.selectPage(new Page<>(current, size), qw));
+    }
+
+    @Override
+    @Async("nexopsAsyncExecutor")
+    public void saveAsync(SysAuditLog record) {
+        try {
+            auditLogMapper.insert(record);
+        } catch (Exception e) {
+            log.warn("Failed to persist audit log asynchronously: {}", e.getMessage());
+        }
     }
 }
