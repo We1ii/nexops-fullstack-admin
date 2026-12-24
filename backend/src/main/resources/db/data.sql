@@ -156,6 +156,19 @@ INSERT INTO sys_menu (id, parent_id, menu_name, menu_type, path, component, perm
 SELECT 28, 27, '管理证书', 'BUTTON', NULL, NULL, 'cert:edit', NULL, 1
     WHERE NOT EXISTS (SELECT 1 FROM sys_menu WHERE id = 28);
 
+-- ==================== 服务健康拨测菜单与权限 ====================
+INSERT INTO sys_menu (id, parent_id, menu_name, menu_type, path, icon, perm_code, sort_order)
+SELECT 33, 29, '服务拨测', 'MENU', '/probes', 'Connection', 'probe:list', 5
+    WHERE NOT EXISTS (SELECT 1 FROM sys_menu WHERE id = 33);
+INSERT INTO sys_menu (id, parent_id, menu_name, menu_type, path, icon, perm_code, sort_order)
+SELECT 34, 33, '拨测管理', 'BUTTON', NULL, NULL, 'probe:manage', 1
+    WHERE NOT EXISTS (SELECT 1 FROM sys_menu WHERE id = 34);
+
+-- ==================== 系统运行监控菜单（挂在 系统管理 id=8 下） ====================
+INSERT INTO sys_menu (id, parent_id, menu_name, menu_type, path, component, perm_code, icon, sort_order)
+SELECT 35, 8, '运行监控', 'MENU', '/system/monitor', 'system/monitor/index', 'sys:monitor:view', 'Monitor', 7
+    WHERE NOT EXISTS (SELECT 1 FROM sys_menu WHERE id = 35);
+
 
 -- Role-Menu bindings
 -- ADMIN gets all 1..13
@@ -244,3 +257,25 @@ INSERT INTO sys_role_menu (id, role_id, menu_id) SELECT 62, 2, 30 WHERE NOT EXIS
 INSERT INTO sys_role_menu (id, role_id, menu_id) SELECT 63, 2, 31 WHERE NOT EXISTS (SELECT 1 FROM sys_role_menu WHERE id = 63);
 INSERT INTO sys_role_menu (id, role_id, menu_id) SELECT 64, 3, 30 WHERE NOT EXISTS (SELECT 1 FROM sys_role_menu WHERE id = 64);
 INSERT INTO sys_role_menu (id, role_id, menu_id) SELECT 65, 3, 31 WHERE NOT EXISTS (SELECT 1 FROM sys_role_menu WHERE id = 65);
+
+-- ADMIN(1)、OPS_ENGINEER(2) 可查看+管理；EMPLOYEE(3) 仅可查看
+INSERT INTO sys_role_menu (id, role_id, menu_id) SELECT 66, 1, 33 WHERE NOT EXISTS (SELECT 1 FROM sys_role_menu WHERE id = 66);
+INSERT INTO sys_role_menu (id, role_id, menu_id) SELECT 67, 1, 34 WHERE NOT EXISTS (SELECT 1 FROM sys_role_menu WHERE id = 67);
+INSERT INTO sys_role_menu (id, role_id, menu_id) SELECT 68, 2, 33 WHERE NOT EXISTS (SELECT 1 FROM sys_role_menu WHERE id = 68);
+INSERT INTO sys_role_menu (id, role_id, menu_id) SELECT 69, 2, 34 WHERE NOT EXISTS (SELECT 1 FROM sys_role_menu WHERE id = 69);
+INSERT INTO sys_role_menu (id, role_id, menu_id) SELECT 70, 3, 33 WHERE NOT EXISTS (SELECT 1 FROM sys_role_menu WHERE id = 70);
+
+-- 系统运行监控：ADMIN(1) 和 OPS_ENGINEER(2) 可查看
+INSERT INTO sys_role_menu (id, role_id, menu_id) SELECT 71, 1, 35 WHERE NOT EXISTS (SELECT 1 FROM sys_role_menu WHERE id = 71);
+INSERT INTO sys_role_menu (id, role_id, menu_id) SELECT 72, 2, 35 WHERE NOT EXISTS (SELECT 1 FROM sys_role_menu WHERE id = 72);
+
+-- 初始化 3 条拨测演示数据
+INSERT INTO ops_service_probe (id, service_name, env, target_url, timeout_ms, enabled, last_status)
+SELECT 1, 'NexOps API 文档服务', 'PROD', 'http://127.0.0.1:8080/v3/api-docs', 3000, 1, 'UNKNOWN'
+    WHERE NOT EXISTS (SELECT 1 FROM ops_service_probe WHERE id = 1);
+INSERT INTO ops_service_probe (id, service_name, env, target_url, timeout_ms, enabled, last_status)
+SELECT 2, 'NexOps 登录页探活', 'STAGING', 'http://127.0.0.1:8080/swagger-ui/index.html', 3000, 1, 'UNKNOWN'
+    WHERE NOT EXISTS (SELECT 1 FROM ops_service_probe WHERE id = 2);
+INSERT INTO ops_service_probe (id, service_name, env, target_url, timeout_ms, enabled, last_status)
+SELECT 3, '模拟异常支付网关', 'PROD', 'http://127.0.0.1:19999/health', 1500, 1, 'UNKNOWN'
+    WHERE NOT EXISTS (SELECT 1 FROM ops_service_probe WHERE id = 3);

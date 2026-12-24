@@ -286,3 +286,19 @@ CREATE TABLE IF NOT EXISTS ops_release(
     deploy_time	DATETIME,
     create_time	DATETIME DEFAULT CURRENT_TIMESTAMP
 );
+
+CREATE TABLE IF NOT EXISTS ops_service_probe (
+                                                 id BIGINT AUTO_INCREMENT PRIMARY KEY,
+                                                 service_name VARCHAR(100) NOT NULL UNIQUE,
+    env VARCHAR(20) NOT NULL DEFAULT 'PROD',
+    target_url VARCHAR(300) NOT NULL,
+    timeout_ms INT NOT NULL DEFAULT 3000,
+    enabled INT NOT NULL DEFAULT 1,
+    last_status VARCHAR(20) NOT NULL DEFAULT 'UNKNOWN',
+    last_http_code INT,
+    last_latency_ms BIGINT,
+    last_error VARCHAR(300),
+    last_check_time DATETIME,
+    create_time DATETIME DEFAULT CURRENT_TIMESTAMP,
+    update_time DATETIME DEFAULT CURRENT_TIMESTAMP
+);

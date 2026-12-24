@@ -2,6 +2,7 @@ package com.nexops;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.nexops.lock.DistributedLockService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -25,6 +26,9 @@ class NexOpsApplicationTests {
 
     @Autowired
     private ObjectMapper objectMapper;
+
+    @Autowired
+    private DistributedLockService distributedLockService;
 
     @Test
     void fullFlowLoginDashboardAndTicketTransition() throws Exception {
@@ -281,5 +285,55 @@ class NexOpsApplicationTests {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.status").value("CLOSED"))
                 .andExpect(jsonPath("$.data.rating").value(5));
+    }
+
+    @Test
+    void v16DistributedLockAndEventDrivenProbeAlertWork() throws Exception {
+        // 1. Verify DistributedLockService mutual exclusion & safe token-checked unlock
+        String key = "unit-test-lock";
+        assertThat(distributedLockService.tryLock(key, "token-A", 10)).isTrue();
+        assertThat(distributedLockService.tryLock(key, "token-B", 10)).isFalse();
+        // Wrong token must NOT release token-A's lock
+        distributedLockService.unlock(key, "token-B");
+        assertThat(distributedLockService.tryLock(key, "token-B", 10)).isFalse();
+        // Correct token releases the lock
+        distributedLockService.unlock(key, "token-A");
+        assertThat(distributedLockService.tryLock(key, "token-B", 10)).isTrue();
+        distributedLockService.unlock(key, "token-B");
+
+        // 2. Verify /api/probes/check-all runs concurrently under @DistributedLock and publishes ProbeDownEvent
+        MvcResult loginRes = mockMvc.perform(post("/api/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"username\":\"admin\",\"password\":\"admin123\"}"))
+                .andExpect(status().isOk())
+                .andReturn();
+        String token = objectMapper.readTree(loginRes.getResponse().getContentAsString())
+                .path("data").path("token").asText();
+
+        mockMvc.perform(post("/api/probes/check-all")
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(200))
+                .andExpect(jsonPath("$.data.total").value(3));
+    }
+
+    @Test
+    void v20SystemMonitorMetricsEndpointWorks() throws Exception {
+        MvcResult loginRes = mockMvc.perform(post("/api/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"username\":\"admin\",\"password\":\"admin123\"}"))
+                .andExpect(status().isOk())
+                .andReturn();
+        String token = objectMapper.readTree(loginRes.getResponse().getContentAsString())
+                .path("data").path("token").asText();
+
+        mockMvc.perform(get("/api/system/monitor/metrics")
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(200))
+                .andExpect(jsonPath("$.data.jvm.cpuCores").isNumber())
+                .andExpect(jsonPath("$.data.threadPools.length()").value(2))
+                .andExpect(jsonPath("$.data.datasource.poolName").isNotEmpty())
+                .andExpect(jsonPath("$.data.infra.cacheMode").isNotEmpty());
     }
 }

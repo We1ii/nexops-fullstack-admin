@@ -196,3 +196,17 @@ export const releaseApi = {
   deploy: (id: number, rollback = false) =>
     request.post(`/releases/${id}/deploy`, null, { params: { rollback } })
 }
+
+export const probeApi = {
+  page: (params: Record<string, any>) =>
+    request.get<any, PageResult<any>>('/probes', { params }),
+  create: (data: any) => request.post('/probes', data),
+  update: (id: number, data: any) => request.put(`/probes/${id}`, data),
+  remove: (id: number) => request.delete(`/probes/${id}`),
+  checkOne: (id: number) => request.post<any, any>(`/probes/${id}/check`),
+  checkAll: () => request.post<any, any>('/probes/check-all')
+}
+
+export const monitorApi = {
+  metrics: () => request.get<any, any>('/system/monitor/metrics')
+}

@@ -59,6 +59,26 @@ public class NoticeWebSocketHandler extends TextWebSocketHandler {
         }
     }
 
+    public int getOnlineUserCount() {
+        int count = 0;
+        for (Set<WebSocketSession> sessions : userSessions.values()) {
+            if (sessions != null && sessions.stream().anyMatch(WebSocketSession::isOpen)) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    public int getOnlineSessionCount() {
+        int count = 0;
+        for (Set<WebSocketSession> sessions : userSessions.values()) {
+            if (sessions != null) {
+                count += (int) sessions.stream().filter(WebSocketSession::isOpen).count();
+            }
+        }
+        return count;
+    }
+
     public void pushToUser(Long userId, Object payload) {
         if (userId == null) return;
         Set<WebSocketSession> sessions = userSessions.get(userId);

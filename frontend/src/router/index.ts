@@ -75,6 +75,12 @@ const routes: RouteRecordRaw[] = [
         meta: { title: '在线用户', perm: 'sys:user:list' }
       },
       {
+        path: '/system/monitor',
+        name: 'SystemMonitor',
+        component: () => import('@/views/SystemMonitorView.vue'),
+        meta: { title: '运行监控', perm: 'sys:monitor:view' }
+      },
+      {
         path: '/profile',
         name: 'Profile',
         component: () => import('@/views/ProfileView.vue'),
@@ -109,6 +115,12 @@ const routes: RouteRecordRaw[] = [
         name: 'Releases',
         component: () => import('@/views/ReleasesView.vue'),
         meta: { title: '发布审批', perm: 'release:list' }
+      },
+      {
+        path: '/probes',
+        name: 'Probes',
+        component: () => import('@/views/ProbesView.vue'),
+        meta: { title: '服务拨测', perm: 'probe:list' }
       },
     ]
   },

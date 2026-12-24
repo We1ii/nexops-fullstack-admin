@@ -2,6 +2,7 @@ package com.nexops.task;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.nexops.entity.OpsTicket;
+import com.nexops.lock.DistributedLock;
 import com.nexops.mapper.OpsTicketMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -20,6 +21,7 @@ public class SlaMonitorTask {
     private final OpsTicketMapper ticketMapper;
 
     @Scheduled(initialDelay = 15000, fixedRate = 60000)
+    @DistributedLock(key = "sla:monitor", leaseSeconds = 55, failFast = false)
     public void scanOverdueTickets() {
         List<OpsTicket> activeTickets = ticketMapper.selectList(
                 new LambdaQueryWrapper<OpsTicket>()
