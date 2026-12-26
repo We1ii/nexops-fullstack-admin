@@ -210,3 +210,7 @@ export const probeApi = {
 export const monitorApi = {
   metrics: () => request.get<any, any>('/system/monitor/metrics')
 }
+
+export const aiApi = {
+  status: () => request.get<any, any>('/ai/status')
+}

@@ -336,4 +336,35 @@ class NexOpsApplicationTests {
                 .andExpect(jsonPath("$.data.datasource.poolName").isNotEmpty())
                 .andExpect(jsonPath("$.data.infra.cacheMode").isNotEmpty());
     }
+
+    @Test
+    void v21AiCopilotStatusAndSseStreamWork() throws Exception {
+        MvcResult loginRes = mockMvc.perform(post("/api/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"username\":\"admin\",\"password\":\"admin123\"}"))
+                .andExpect(status().isOk())
+                .andReturn();
+        String token = objectMapper.readTree(loginRes.getResponse().getContentAsString())
+                .path("data").path("token").asText();
+
+        mockMvc.perform(get("/api/ai/status")
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(200))
+                .andExpect(jsonPath("$.data.mode").isNotEmpty())
+                .andExpect(jsonPath("$.data.tools").isArray());
+
+        MvcResult asyncRes = mockMvc.perform(post("/api/ai/chat/stream")
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"question\":\"生成当前系统运维巡检摘要\"}"))
+                .andExpect(request().asyncStarted())
+                .andReturn();
+
+        MvcResult sseRes = mockMvc.perform(asyncDispatch(asyncRes))
+                .andExpect(status().isOk())
+                .andReturn();
+        String body = sseRes.getResponse().getContentAsString();
+        assertThat(body).contains("event:meta").contains("event:chunk").contains("event:done");
+    }
 }

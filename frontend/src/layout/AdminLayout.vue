@@ -52,6 +52,11 @@
         </div>
 
         <div class="topbar-right">
+          <el-button type="primary" plain size="small" round @click="aiOpen = true">
+            <el-icon style="margin-right: 4px"><MagicStick /></el-icon>
+            AI 运维助手
+          </el-button>
+
           <el-popover placement="bottom-end" :width="340" trigger="click" @show="loadNotices">
             <template #reference>
               <el-badge :value="unreadCount" :hidden="unreadCount === 0" class="notice-badge">
@@ -110,15 +115,18 @@
         <router-view />
       </el-main>
     </el-container>
+
+    <AiCopilotDrawer ref="aiDrawerRef" v-model="aiOpen" />
   </el-container>
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElNotification } from 'element-plus'
 import { authApi, noticeApi } from '@/api'
 import { useAuthStore } from '@/stores/auth'
+import AiCopilotDrawer from '@/components/AiCopilotDrawer.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -126,6 +134,8 @@ const authStore = useAuthStore()
 const collapsed = ref(false)
 const notices = ref<any[]>([])
 const unreadCount = ref(0)
+const aiOpen = ref(false)
+const aiDrawerRef = ref<InstanceType<typeof AiCopilotDrawer> | null>(null)
 let ws: WebSocket | null = null
 
 const menus = computed(() => authStore.user?.menus || [])
@@ -194,13 +204,22 @@ async function handleCommand(cmd: string) {
   }
 }
 
+const onAiDiagnoseEvent = async (e: Event) => {
+  const detail = (e as CustomEvent).detail || {}
+  aiOpen.value = true
+  await nextTick()
+  aiDrawerRef.value?.sendMessage(detail.question || '请诊断该工单', detail.ticketId)
+}
+
 onMounted(() => {
   loadNotices()
   connectWs()
+  window.addEventListener('nexops:ai-diagnose', onAiDiagnoseEvent)
 })
 
 onBeforeUnmount(() => {
   ws?.close()
+  window.removeEventListener('nexops:ai-diagnose', onAiDiagnoseEvent)
 })
 </script>
 

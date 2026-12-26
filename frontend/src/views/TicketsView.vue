@@ -147,6 +147,13 @@
           </el-descriptions-item>
         </el-descriptions>
 
+        <div style="margin-top: 12px; display: flex; justify-content: flex-end">
+          <el-button type="primary" plain size="small" @click="triggerAiDiagnose">
+            <el-icon style="margin-right: 4px"><MagicStick /></el-icon>
+            AI 智能诊断该工单
+          </el-button>
+        </div>
+
         <!-- Requester Acceptance & Rating Box -->
         <div
           v-if="currentDetail.ticket.status === 'RESOLVED' && (currentDetail.ticket.requesterId === authStore.user?.id || authStore.user?.roles?.includes('ADMIN'))"
@@ -415,6 +422,19 @@ async function convertToKb() {
   ElMessage.success('已沉淀到运维知识库，即将前往查看')
   detailVisible.value = false
   router.push('/kb')
+}
+
+function triggerAiDiagnose() {
+  if (!currentDetail.value?.ticket) return
+  const t = currentDetail.value.ticket
+  window.dispatchEvent(
+    new CustomEvent('nexops:ai-diagnose', {
+      detail: {
+        question: `请诊断工单 ${t.ticketNo}（${t.title}）并给出排查方案`,
+        ticketId: t.id
+      }
+    })
+  )
 }
 
 onMounted(() => {
