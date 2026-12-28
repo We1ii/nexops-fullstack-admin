@@ -2,6 +2,10 @@ package com.nexops.service;
 
 import com.nexops.common.PageResult;
 import com.nexops.entity.OpsKbArticle;
+import org.springframework.web.multipart.MultipartFile;
+
+import java.util.List;
+import java.util.Map;
 
 public interface OpsKbService {
 
@@ -16,4 +20,8 @@ public interface OpsKbService {
     void delete(Long id);
 
     OpsKbArticle createFromTicket(Long ticketId);
+
+    OpsKbArticle importFile(MultipartFile file, String title, String category, String tags);
+
+    Map<String, Object> importFiles(List<MultipartFile> files, String category, String tags);
 }

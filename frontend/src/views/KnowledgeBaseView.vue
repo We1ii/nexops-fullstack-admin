@@ -12,7 +12,10 @@
           </el-select>
           <el-button type="primary" plain @click="loadList">检索</el-button>
         </div>
-        <div class="toolbar-right">
+        <div class="toolbar-right" style="display: flex; gap: 10px">
+          <el-button v-perm="'kb:edit'" type="success" plain icon="Upload" @click="openImportDialog">
+            上传文档 (MD/TXT/PDF)
+          </el-button>
           <el-button v-perm="'kb:edit'" type="primary" icon="Plus" @click="openEditor()">新建知识文档</el-button>
         </div>
       </div>
@@ -81,9 +84,61 @@
           <span>阅读量：{{ activeArticle.viewCount }}</span>
           <span>更新：{{ activeArticle.updateTime }}</span>
         </div>
-        <pre class="reader-content">{{ activeArticle.content }}</pre>
+        <div class="reader-content md-body" v-html="renderMarkdown(activeArticle.content)"></div>
       </template>
     </el-drawer>
+
+    <!-- Upload MD/TXT/PDF Dialog -->
+    <el-dialog v-model="importVisible" title="批量上传解析文档入库（最多 5 个，供 AI RAG 实时检索）" width="560px">
+      <el-form :model="importForm" label-width="85px">
+        <el-form-item label="选择文件" required>
+          <el-upload
+            drag
+            multiple
+            :auto-upload="false"
+            :limit="5"
+            accept=".md,.txt,.pdf"
+            :on-change="handleFileChange"
+            :on-remove="handleFileRemove"
+            :on-exceed="handleExceed"
+            :file-list="uploadFileList"
+            style="width: 100%"
+          >
+            <el-icon class="el-icon--upload"><UploadFilled /></el-icon>
+            <div class="el-upload__text">拖拽最多 5 个文件到此处，或 <em>点击批量选择</em></div>
+            <template #tip>
+              <div class="el-upload__tip">
+                支持 .md / .txt / .pdf，单次最多 5 个文件（已选 {{ uploadFileList.length }} / 5）
+              </div>
+            </template>
+          </el-upload>
+        </el-form-item>
+        <el-form-item v-if="uploadFileList.length <= 1" label="自定义标题">
+          <el-input v-model="importForm.title" placeholder="留空则默认使用文件名（多文件时自动用各自文件名）" />
+        </el-form-item>
+        <el-row :gutter="14">
+          <el-col :span="12">
+            <el-form-item label="文档分类">
+              <el-select v-model="importForm.category" style="width: 100%">
+                <el-option label="故障排障" value="INCIDENT" />
+                <el-option label="变更规范" value="CHANGE" />
+                <el-option label="资产运维" value="ASSET_REQUEST" />
+                <el-option label="权限安全" value="ACCESS" />
+              </el-select>
+            </el-form-item>
+          </el-col>
+          <el-col :span="12">
+            <el-form-item label="标签">
+              <el-input v-model="importForm.tags" placeholder="如：K8s,排障" />
+            </el-form-item>
+          </el-col>
+        </el-row>
+      </el-form>
+      <template #footer>
+        <el-button @click="importVisible = false">取消</el-button>
+        <el-button type="primary" :loading="importing" @click="handleImport">解析并入库</el-button>
+      </template>
+    </el-dialog>
 
     <!-- Create / Edit Dialog -->
     <el-dialog v-model="editorVisible" :title="editId ? '编辑知识库文档' : '新建知识库文档'" width="680px">
@@ -129,9 +184,11 @@
 import { onMounted, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { kbApi } from '@/api'
+import { renderMarkdown } from '@/utils/markdown'
 
 const loading = ref(false)
 const saving = ref(false)
+const importing = ref(false)
 const rows = ref<any[]>([])
 const total = ref(0)
 const query = reactive({ current: 1, size: 10, keyword: '', category: '' })
@@ -142,6 +199,10 @@ const activeArticle = ref<any>(null)
 const editorVisible = ref(false)
 const editId = ref<number | null>(null)
 const form = reactive({ title: '', category: 'INCIDENT', tags: '', content: '' })
+
+const importVisible = ref(false)
+const uploadFileList = ref<any[]>([])
+const importForm = reactive({ title: '', category: 'INCIDENT', tags: '' })
 
 const categoryMap: Record<string, string> = {
   INCIDENT: '故障排障',
@@ -205,6 +266,50 @@ async function handleDelete(id: number) {
   await kbApi.delete(id)
   ElMessage.success('已删除')
   loadList()
+}
+
+function openImportDialog() {
+  uploadFileList.value = []
+  Object.assign(importForm, { title: '', category: 'INCIDENT', tags: '' })
+  importVisible.value = true
+}
+
+function handleFileChange(_uploadFile: any, fileList: any[]) {
+  uploadFileList.value = fileList.slice(0, 5)
+}
+
+function handleFileRemove(_uploadFile: any, fileList: any[]) {
+  uploadFileList.value = fileList
+}
+
+function handleExceed() {
+  ElMessage.warning('单次最多只能上传 5 个文档')
+}
+
+async function handleImport() {
+  const rawFiles = uploadFileList.value.map((f) => f.raw).filter(Boolean) as File[]
+  if (rawFiles.length === 0) {
+    ElMessage.warning('请先选择 .md / .txt / .pdf 文件')
+    return
+  }
+  importing.value = true
+  try {
+    if (rawFiles.length === 1) {
+      await kbApi.importFile(rawFiles[0], importForm.title, importForm.category, importForm.tags)
+      ElMessage.success('文档解析入库成功，AI RAG 已可实时检索！')
+    } else {
+      const res = await kbApi.importFiles(rawFiles, importForm.category, importForm.tags)
+      if (res.failCount > 0) {
+        ElMessage.warning(`共解析 ${res.total} 个文档：成功 ${res.successCount}，失败 ${res.failCount}（${res.errors.join('；')}）`)
+      } else {
+        ElMessage.success(`批量解析成功：共入库 ${res.successCount} 个文档，AI RAG 已可实时检索！`)
+      }
+    }
+    importVisible.value = false
+    loadList()
+  } finally {
+    importing.value = false
+  }
 }
 
 onMounted(loadList)

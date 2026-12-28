@@ -107,7 +107,28 @@ export const kbApi = {
   create: (data: any) => request.post('/kb', data),
   update: (id: number, data: any) => request.put(`/kb/${id}`, data),
   delete: (id: number) => request.delete(`/kb/${id}`),
-  fromTicket: (ticketId: number) => request.post<any, any>(`/kb/from-ticket/${ticketId}`)
+  fromTicket: (ticketId: number) => request.post<any, any>(`/kb/from-ticket/${ticketId}`),
+  importFile: (file: File, title?: string, category?: string, tags?: string) => {
+    const fd = new FormData()
+    fd.append('file', file)
+    if (title) fd.append('title', title)
+    if (category) fd.append('category', category)
+    if (tags) fd.append('tags', tags)
+    return request.post<any, any>('/kb/import', fd, {
+      headers: { 'Content-Type': 'multipart/form-data' }
+    })
+  },
+  importFiles: (files: File[], category?: string, tags?: string) => {
+    const fd = new FormData()
+    files.forEach((f) => fd.append('files', f))
+    if (category) fd.append('category', category)
+    if (tags) fd.append('tags', tags)
+    return request.post<any, { total: number; successCount: number; failCount: number; articles: any[]; errors: string[] }>(
+      '/kb/import-batch',
+      fd,
+      { headers: { 'Content-Type': 'multipart/form-data' } }
+    )
+  }
 }
 
 export const ticketApi = {

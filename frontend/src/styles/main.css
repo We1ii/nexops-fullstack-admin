@@ -52,3 +52,68 @@ html, body, #app {
   justify-content: flex-end;
   margin-top: 16px;
 }
+
+/* Formatted Markdown output for AI Copilot & Knowledge Base */
+.md-body {
+  font-size: 13.5px;
+  line-height: 1.7;
+  color: #1e293b;
+  word-break: break-word;
+}
+.md-body .md-h {
+  margin: 10px 0 6px;
+  font-weight: 700;
+  color: #0f172a;
+}
+.md-body .md-h1 { font-size: 16px; }
+.md-body .md-h2 { font-size: 15px; border-bottom: 1px solid #e2e8f0; padding-bottom: 4px; }
+.md-body .md-h3 { font-size: 14px; }
+.md-body .md-h4 { font-size: 13.5px; color: #334155; }
+.md-body .md-p {
+  margin: 6px 0;
+}
+.md-body .md-list {
+  margin: 6px 0;
+  padding-left: 20px;
+}
+.md-body .md-list li {
+  margin: 3px 0;
+}
+.md-body .md-inline-code {
+  background: #e2e8f0;
+  color: #0f172a;
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+}
+.md-body .md-pre {
+  background: #0f172a;
+  color: #e2e8f0;
+  padding: 10px 12px;
+  border-radius: 8px;
+  overflow-x: auto;
+  margin: 8px 0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.55;
+}
+.md-body .md-code-lang {
+  font-size: 11px;
+  color: #94a3b8;
+  margin-bottom: 4px;
+  text-transform: uppercase;
+}
+.md-body .md-quote {
+  margin: 8px 0;
+  padding: 6px 10px;
+  border-left: 3px solid #3b82f6;
+  background: #eff6ff;
+  color: #334155;
+  border-radius: 0 6px 6px 0;
+}
+.md-body .md-hr {
+  border: none;
+  border-top: 1px solid #e2e8f0;
+  margin: 10px 0;
+}

@@ -14,11 +14,20 @@ import com.nexops.security.LoginUser;
 import com.nexops.security.SecurityUtils;
 import com.nexops.service.OpsKbService;
 import lombok.RequiredArgsConstructor;
+import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.text.PDFTextStripper;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
+import org.springframework.web.multipart.MultipartFile;
 
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 
 @Service
 @RequiredArgsConstructor
@@ -135,5 +144,98 @@ public class OpsKbServiceImpl implements OpsKbService {
         article.setUpdateTime(LocalDateTime.now());
         kbMapper.insert(article);
         return article;
+    }
+
+    @Override
+    public OpsKbArticle importFile(MultipartFile file, String title, String category, String tags) {
+        if (file == null || file.isEmpty()) {
+            throw new BusinessException(400, "请选择要上传的文档文件");
+        }
+        String originalName = file.getOriginalFilename();
+        if (!StringUtils.hasText(originalName) || !originalName.contains(".")) {
+            throw new BusinessException(400, "无法识别文件后缀，仅支持 .md / .txt / .pdf");
+        }
+        int dotIdx = originalName.lastIndexOf('.');
+        String baseName = originalName.substring(0, dotIdx).trim();
+        String ext = originalName.substring(dotIdx + 1).toLowerCase(Locale.ROOT);
+        if (!"md".equals(ext) && !"txt".equals(ext) && !"pdf".equals(ext)) {
+            throw new BusinessException(400, "不支持的文件格式 ." + ext + "，仅支持 .md / .txt / .pdf");
+        }
+
+        String parsedText;
+        try {
+            if ("pdf".equals(ext)) {
+                try (InputStream is = file.getInputStream();
+                     PDDocument doc = PDDocument.load(is)) {
+                    PDFTextStripper stripper = new PDFTextStripper();
+                    parsedText = stripper.getText(doc);
+                }
+            } else {
+                parsedText = new String(file.getBytes(), StandardCharsets.UTF_8);
+                if (parsedText.startsWith("\uFEFF")) {
+                    parsedText = parsedText.substring(1);
+                }
+            }
+        } catch (Exception e) {
+            throw new BusinessException(400, "文档解析失败: " + e.getMessage());
+        }
+
+        if (!StringUtils.hasText(parsedText)) {
+            throw new BusinessException(400, "文档内容为空或无法提取有效文本（扫描版图片 PDF 暂不支持 OCR）");
+        }
+
+        // Normalize whitespace and prevent oversized payload
+        String cleaned = parsedText.replace("\r\n", "\n").replaceAll("\\n{3,}", "\n\n").trim();
+        if (cleaned.length() > 50000) {
+            cleaned = cleaned.substring(0, 50000) + "\n\n...(文档过长，已自动截断至 50,000 字符)";
+        }
+
+        String formatTag = ext.toUpperCase(Locale.ROOT);
+        String finalTags = StringUtils.hasText(tags) ? tags.trim() : "";
+        if (!finalTags.toUpperCase(Locale.ROOT).contains(formatTag)) {
+            finalTags = finalTags.isEmpty() ? formatTag + ",文档导入" : finalTags + "," + formatTag;
+        }
+
+        LoginUser user = SecurityUtils.getCurrentUser();
+        OpsKbArticle article = new OpsKbArticle();
+        article.setTitle(StringUtils.hasText(title) ? title.trim() : baseName);
+        article.setCategory(StringUtils.hasText(category) ? category : "INCIDENT");
+        article.setTags(finalTags);
+        article.setContent(cleaned);
+        article.setAuthorId(user.getUserId());
+        article.setAuthorName(user.getUser().getNickname());
+        article.setViewCount(0);
+        article.setCreateTime(LocalDateTime.now());
+        article.setUpdateTime(LocalDateTime.now());
+        kbMapper.insert(article);
+        return article;
+    }
+
+    @Override
+    public Map<String, Object> importFiles(List<MultipartFile> files, String category, String tags) {
+        if (files == null || files.isEmpty()) {
+            throw new BusinessException(400, "请至少选择 1 个文档文件");
+        }
+        if (files.size() > 5) {
+            throw new BusinessException(400, "单次最多同时上传 5 个文档");
+        }
+        List<OpsKbArticle> imported = new ArrayList<>();
+        List<String> errors = new ArrayList<>();
+        for (MultipartFile file : files) {
+            String name = file != null && file.getOriginalFilename() != null ? file.getOriginalFilename() : "未知文件";
+            try {
+                OpsKbArticle article = importFile(file, null, category, tags);
+                imported.add(article);
+            } catch (Exception e) {
+                errors.add(name + ": " + e.getMessage());
+            }
+        }
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("total", files.size());
+        result.put("successCount", imported.size());
+        result.put("failCount", errors.size());
+        result.put("articles", imported);
+        result.put("errors", errors);
+        return result;
     }
 }

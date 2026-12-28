@@ -58,7 +58,11 @@
               </el-tag>
             </div>
 
-            <div class="msg-text">{{ msg.content }}<span v-if="msg.streaming" class="cursor">▍</span></div>
+            <div v-if="msg.role === 'user'" class="msg-text">{{ msg.content }}</div>
+            <div v-else class="msg-markdown md-body">
+              <div v-html="renderMarkdown(msg.content)"></div>
+              <span v-if="msg.streaming" class="cursor">▍</span>
+            </div>
 
             <!-- 知识库引用 -->
             <div v-if="msg.role === 'assistant' && msg.citations && msg.citations.length > 0" class="citation-bar">
@@ -89,6 +93,7 @@
 import { nextTick, onMounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { aiApi } from '@/api'
+import { renderMarkdown } from '@/utils/markdown'
 
 interface ChatMessage {
   role: 'user' | 'assistant'

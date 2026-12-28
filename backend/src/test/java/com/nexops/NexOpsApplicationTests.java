@@ -3,7 +3,15 @@ package com.nexops;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.nexops.lock.DistributedLockService;
+import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.pdmodel.PDPage;
+import org.apache.pdfbox.pdmodel.PDPageContentStream;
+import org.apache.pdfbox.pdmodel.font.PDType1Font;
 import org.junit.jupiter.api.Test;
+import org.springframework.mock.web.MockMultipartFile;
+
+import java.io.ByteArrayOutputStream;
+import java.nio.charset.StandardCharsets;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -366,5 +374,93 @@ class NexOpsApplicationTests {
                 .andReturn();
         String body = sseRes.getResponse().getContentAsString();
         assertThat(body).contains("event:meta").contains("event:chunk").contains("event:done");
+    }
+
+    @Test
+    void v22KbFileImportMdTxtPdfAndRagRetrievalWork() throws Exception {
+        MvcResult loginRes = mockMvc.perform(post("/api/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"username\":\"admin\",\"password\":\"admin123\"}"))
+                .andExpect(status().isOk())
+                .andReturn();
+        String token = objectMapper.readTree(loginRes.getResponse().getContentAsString())
+                .path("data").path("token").asText();
+
+        // 1. Import .md file
+        MockMultipartFile mdFile = new MockMultipartFile(
+                "file", "k8s-oom-guide.md", "text/markdown",
+                "# K8s OOMKilled Guide\n\nCheck pod memory limits and JVM -Xmx settings. SecretCode: NEXOPS-MD-7788"
+                        .getBytes(StandardCharsets.UTF_8));
+        mockMvc.perform(multipart("/api/kb/import")
+                        .file(mdFile)
+                        .param("category", "INCIDENT")
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(200))
+                .andExpect(jsonPath("$.data.title").value("k8s-oom-guide"));
+
+        // 2. Import .txt file
+        MockMultipartFile txtFile = new MockMultipartFile(
+                "file", "vpn-reset.txt", "text/plain",
+                "VPN password reset steps: contact ops oncall group with code NEXOPS-TXT-9900"
+                        .getBytes(StandardCharsets.UTF_8));
+        mockMvc.perform(multipart("/api/kb/import")
+                        .file(txtFile)
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(200));
+
+        // 3. Import real .pdf file generated with PDFBox
+        ByteArrayOutputStream pdfOut = new ByteArrayOutputStream();
+        try (PDDocument doc = new PDDocument()) {
+            PDPage page = new PDPage();
+            doc.addPage(page);
+            try (PDPageContentStream cs = new PDPageContentStream(doc, page)) {
+                cs.beginText();
+                cs.setFont(PDType1Font.HELVETICA, 12);
+                cs.newLineAtOffset(50, 700);
+                cs.showText("NexOps PDF Runbook: Restart Redis Sentinel via NEXOPS-PDF-5566");
+                cs.endText();
+            }
+            doc.save(pdfOut);
+        }
+        MockMultipartFile pdfFile = new MockMultipartFile(
+                "file", "redis-sentinel.pdf", "application/pdf", pdfOut.toByteArray());
+        mockMvc.perform(multipart("/api/kb/import")
+                        .file(pdfFile)
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(200))
+                .andExpect(jsonPath("$.data.tags").value("PDF,文档导入"));
+
+        // 4. Verify RAG retrieves the newly uploaded PDF document via SSE chat
+        MvcResult ragAsync = mockMvc.perform(post("/api/ai/chat/stream")
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"question\":\"How to restart Redis Sentinel NEXOPS-PDF-5566\"}"))
+                .andExpect(request().asyncStarted())
+                .andReturn();
+        MvcResult ragSse = mockMvc.perform(asyncDispatch(ragAsync))
+                .andExpect(status().isOk())
+                .andReturn();
+        assertThat(ragSse.getResponse().getContentAsString()).contains("NEXOPS-PDF-5566");
+
+        // 5. Verify batch import (multiple files parsed by count, max 5)
+        MockMultipartFile batch1 = new MockMultipartFile(
+                "files", "batch-doc-1.md", "text/markdown",
+                "# Batch 1\nContent A".getBytes(StandardCharsets.UTF_8));
+        MockMultipartFile batch2 = new MockMultipartFile(
+                "files", "batch-doc-2.txt", "text/plain",
+                "Batch 2 Content B".getBytes(StandardCharsets.UTF_8));
+        mockMvc.perform(multipart("/api/kb/import-batch")
+                        .file(batch1)
+                        .file(batch2)
+                        .param("category", "CHANGE")
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(200))
+                .andExpect(jsonPath("$.data.total").value(2))
+                .andExpect(jsonPath("$.data.successCount").value(2))
+                .andExpect(jsonPath("$.data.failCount").value(0));
     }
 }

@@ -10,6 +10,10 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
+
+import java.util.List;
+import java.util.Map;
 
 @Tag(name = "运维知识库")
 @RestController
@@ -68,5 +72,28 @@ public class OpsKbController {
     @PostMapping("/from-ticket/{ticketId}")
     public Result<OpsKbArticle> createFromTicket(@PathVariable Long ticketId) {
         return Result.ok(kbService.createFromTicket(ticketId));
+    }
+
+    @Operation(summary = "上传并自动解析 MD/TXT/PDF 文档入库（供 RAG 检索）")
+    @PreAuthorize("hasAuthority('kb:edit')")
+    @AuditLog(module = "运维知识库", action = "上传解析知识文档")
+    @PostMapping("/import")
+    public Result<OpsKbArticle> importFile(
+            @RequestParam("file") MultipartFile file,
+            @RequestParam(required = false) String title,
+            @RequestParam(required = false) String category,
+            @RequestParam(required = false) String tags) {
+        return Result.ok(kbService.importFile(file, title, category, tags));
+    }
+
+    @Operation(summary = "批量上传并逐个解析 MD/TXT/PDF 文档入库（最多 5 个）")
+    @PreAuthorize("hasAuthority('kb:edit')")
+    @AuditLog(module = "运维知识库", action = "批量上传解析知识文档")
+    @PostMapping("/import-batch")
+    public Result<Map<String, Object>> importFiles(
+            @RequestParam("files") List<MultipartFile> files,
+            @RequestParam(required = false) String category,
+            @RequestParam(required = false) String tags) {
+        return Result.ok(kbService.importFiles(files, category, tags));
     }
 }

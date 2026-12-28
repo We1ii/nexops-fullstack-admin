@@ -121,28 +121,86 @@ public class AiToolRegistry {
         List<String> terms = extractTerms(query);
         List<Map<String, Object>> scored = new ArrayList<>();
         for (OpsKbArticle art : all) {
-            int score = 0;
+            int metaScore = 0;
             String title = safeLower(art.getTitle());
             String tags = safeLower(art.getTags());
-            String content = safeLower(art.getContent());
             for (String term : terms) {
-                if (title.contains(term)) score += 5;
-                if (tags.contains(term)) score += 3;
-                if (content.contains(term)) score += 1;
+                if (title.contains(term)) metaScore += 5;
+                if (tags.contains(term)) metaScore += 3;
             }
-            if (score > 0 || terms.isEmpty()) {
+
+            // Chunk-level passage scoring so long MD/TXT/PDF docs retrieve exact relevant paragraphs
+            String body = art.getContent() != null ? art.getContent() : "";
+            List<String> chunks = splitIntoChunks(body, 420);
+            String bestSnippet = body.length() > 500 ? body.substring(0, 500) + "..." : body;
+            int bestChunkScore = 0;
+
+            if (!terms.isEmpty() && !chunks.isEmpty()) {
+                List<Map.Entry<Integer, String>> rankedChunks = new ArrayList<>();
+                for (String chunk : chunks) {
+                    String lowerChunk = chunk.toLowerCase(Locale.ROOT);
+                    int cScore = 0;
+                    for (String term : terms) {
+                        if (lowerChunk.contains(term)) cScore += 2;
+                    }
+                    if (cScore > 0) {
+                        rankedChunks.add(new AbstractMap.SimpleEntry<>(cScore, chunk));
+                    }
+                }
+                if (!rankedChunks.isEmpty()) {
+                    rankedChunks.sort((a, b) -> Integer.compare(b.getKey(), a.getKey()));
+                    bestChunkScore = rankedChunks.get(0).getKey();
+                    StringBuilder passage = new StringBuilder();
+                    for (int i = 0; i < Math.min(2, rankedChunks.size()); i++) {
+                        if (passage.length() > 0) passage.append("\n---\n");
+                        passage.append(rankedChunks.get(i).getValue());
+                        if (passage.length() >= 700) break;
+                    }
+                    bestSnippet = passage.length() > 800 ? passage.substring(0, 800) + "..." : passage.toString();
+                }
+            }
+
+            int totalScore = metaScore + bestChunkScore;
+            if (totalScore > 0 || terms.isEmpty()) {
                 Map<String, Object> item = new LinkedHashMap<>();
                 item.put("id", art.getId());
                 item.put("title", art.getTitle());
                 item.put("category", art.getCategory());
-                item.put("score", score);
-                String body = art.getContent() != null ? art.getContent() : "";
-                item.put("snippet", body.length() > 260 ? body.substring(0, 260) + "..." : body);
+                item.put("tags", art.getTags());
+                item.put("score", totalScore);
+                item.put("snippet", bestSnippet);
                 scored.add(item);
             }
         }
         scored.sort((a, b) -> Integer.compare((Integer) b.get("score"), (Integer) a.get("score")));
         return scored.stream().limit(topK).collect(Collectors.toList());
+    }
+
+    private List<String> splitIntoChunks(String content, int maxChunkSize) {
+        if (!StringUtils.hasText(content)) return Collections.emptyList();
+        String[] paragraphs = content.replace("\r\n", "\n").split("\\n\\s*\\n");
+        List<String> chunks = new ArrayList<>();
+        StringBuilder current = new StringBuilder();
+        for (String rawPara : paragraphs) {
+            String para = rawPara.trim();
+            if (para.isEmpty()) continue;
+            if (current.length() > 0 && current.length() + para.length() + 2 > maxChunkSize) {
+                chunks.add(current.toString());
+                current.setLength(0);
+            }
+            if (para.length() > maxChunkSize) {
+                for (int i = 0; i < para.length(); i += maxChunkSize) {
+                    chunks.add(para.substring(i, Math.min(i + maxChunkSize, para.length())));
+                }
+            } else {
+                if (current.length() > 0) current.append("\n\n");
+                current.append(para);
+            }
+        }
+        if (current.length() > 0) {
+            chunks.add(current.toString());
+        }
+        return chunks;
     }
 
     public OpsTicket getTicketById(Long ticketId) {
